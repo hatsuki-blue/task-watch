@@ -285,6 +285,18 @@ function Send-Keys([string] $keys) {
     Start-Sleep -Milliseconds 300
 }
 
+function Open-StartMenu {
+    Send-Keys '^{ESC}'
+    [void](Wait-Until { [Win]::Band($taskbar) -ne 1 } 5)
+    Start-Sleep -Milliseconds 1000
+}
+
+function Close-StartMenu {
+    Send-Keys '{ESC}'
+    [void](Wait-Until { [Win]::Band($taskbar) -eq 1 } 5)
+    Start-Sleep -Milliseconds 300
+}
+
 # 右クリックのメニューを開き、そのウィンドウを返す
 function Open-Menu {
     $before = [Win]::TopLevel($script:app.Id)
@@ -307,9 +319,9 @@ function Wait-Taskbar([double] $seconds) {
     } $seconds
 }
 
-# ウィジェットの真ん中を押したときに、ウィジェットに届くか
-function Test-WidgetOnTop {
-    $widget = Get-Widget
+# ウィジェットの真ん中を押したときに、ウィジェットに届くか。
+# スタートメニューが開いている間は Get-Widget で見つからないので、開く前に調べておいたものを渡す
+function Test-WidgetOnTop($widget = (Get-Widget)) {
     if (-not $widget) { return $false }
     $r = Get-Rect $widget
     [Win]::ProcessOf([Win]::At([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2))) -eq $script:app.Id
@@ -363,7 +375,7 @@ Save-Screen '00-before'
 Start-Process notepad.exe
 $notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', [NullString]::Value); if ([Win]::IsWindowVisible($h)) { $h } } 60
 Start-Sleep -Seconds 2
-function Invoke-Notepad { $r = Get-Rect $notepad; Invoke-Mouse ($r.Right - 100) ($r.Bottom - 100) }
+function Invoke-Notepad { $r = Get-Rect $notepad; Invoke-Mouse ($r.Left + 300) ($r.Bottom - 150) } # 右側は操作パネルと重なる
 Invoke-Notepad
 Save-Screen '00-before-start'
 $foreground = [Win]::GetForegroundWindow()
@@ -472,12 +484,11 @@ Start-Sleep -Milliseconds 500
 Save-Screen '09-taskbar-clicked'
 Test-That 'タスクバーを押しても隠れない' (Test-WidgetOnTop)
 $widget = Get-Widget
-Send-Keys '^{ESC}'
-Start-Sleep -Milliseconds 1500
+Open-StartMenu
 Save-Screen '10-start-menu'
-Test-That 'スタートメニューを開いても隠れない' ([Win]::Band($widget) -eq [Win]::Band($taskbar)) "階層 $([Win]::Band($widget)) / $([Win]::Band($taskbar))"
-Send-Keys '{ESC}'
-Start-Sleep -Milliseconds 800
+Test-That 'スタートメニューを開いても隠れない' { Test-WidgetOnTop $widget }
+Close-StartMenu
+Test-That 'スタートメニューを閉じても隠れない' { Test-WidgetOnTop }
 
 Write-Host 'ドラッグ'
 $moved = Invoke-Drag -200
@@ -505,14 +516,13 @@ Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen'
 Test-That '全画面のアプリの上には出ない' ($covered -and -not (Test-WidgetOnTop))
 $widget = Get-Widget
-Send-Keys '^{ESC}'
-Start-Sleep -Milliseconds 1500
+Open-StartMenu
 Save-Screen '12-fullscreen-start'
-Test-That '全画面中にスタートメニューを開くと、タスクバーと一緒に出てくる' ([Win]::Band($widget) -eq [Win]::Band($taskbar)) "階層 $([Win]::Band($widget)) / $([Win]::Band($taskbar))"
+Test-That '全画面中にスタートメニューを開くと、タスクバーと一緒に出てくる' { Test-WidgetOnTop $widget }
 Invoke-Element $widget 'タイマー: 一時停止'
 Test-That 'そのまま操作できる' { Find-Element $widget 'タイマー: 再開' }
-Send-Keys '{ESC}'
-Test-That 'スタートメニューを閉じると、また後ろに隠れる' { [Win]::Band($widget) -eq 1 -and -not (Test-WidgetOnTop) }
+Close-StartMenu
+Test-That 'スタートメニューを閉じると、また後ろに隠れる' { -not (Test-WidgetOnTop) }
 $fullscreen.Kill()
 Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen-closed'
@@ -548,8 +558,7 @@ Start-Sleep -Milliseconds 1500
 Test-That '元のデスクトップに戻っても表示される' ($switched -and (Test-WidgetOnTop))
 $r = Get-Rect $notepad
 [Win]::PressWithWindowsKey(@(0x44)) # Win + D
-$cleared = Wait-Until { [Win]::At($r.Right - 100, $r.Bottom - 100) -ne [IntPtr]::Zero -and
-    [Win]::ProcessOf([Win]::At($r.Right - 100, $r.Bottom - 100)) -ne [Win]::ProcessOf($notepad) } 5
+$cleared = Wait-Until { [Win]::ProcessOf([Win]::At($r.Left + 300, $r.Bottom - 150)) -ne [Win]::ProcessOf($notepad) } 5
 Start-Sleep -Milliseconds 1500
 Save-Screen '13-show-desktop'
 Test-That 'デスクトップを表示しても隠れない' ($cleared -and (Test-WidgetOnTop))
@@ -588,16 +597,28 @@ Test-That '拡大率を戻しても合っている' { [Win]::GetDpiForWindow($ta
 
 Write-Host '自動的に隠す'
 $bar = Get-Rect $taskbar
+# 隠れたタスクバーは画面の端に 2 ピクセルほど残る。ウィジェットはそこにも見えてはいけない
+function Test-WidgetHidden {
+    $r = Get-Rect (Get-Widget)
+    $r.Top -gt $bar.Top -and [Win]::ProcessOf([Win]::At([int](($r.Left + $r.Right) / 2), $bar.Bottom - 1)) -ne $app.Id
+}
 [Win]::SetAutoHide($taskbar, $true)
 Invoke-Notepad
 Start-Sleep -Milliseconds 2500
 Save-Screen '16-auto-hidden'
-Test-That 'タスクバーと一緒に隠れる' { -not (Get-Widget) }
+Test-That 'タスクバーと一緒に隠れる' { Test-WidgetHidden }
 [void][Win]::SetCursorPos([int]($bar.Right / 2), $bar.Bottom - 1)
 [Win]::mouse_event(1, 1, 5, 0, [IntPtr]::Zero) # 実際の移動として伝わるようにする
 Start-Sleep -Milliseconds 1500
 Save-Screen '16-auto-shown'
-Test-That 'タスクバーと一緒に出てくる' { (Get-Widget) -and (Get-Rect (Get-Widget)).Top -eq (Get-Rect $taskbar).Top }
+Test-That 'タスクバーと一緒に出てくる' { (Test-WidgetOnTop) -and (Get-Rect (Get-Widget)).Top -eq (Get-Rect $taskbar).Top }
+Invoke-Notepad
+Test-That 'もう一度隠れる' { Test-WidgetHidden }
+$widget = Get-Widget
+Open-StartMenu
+Save-Screen '16-auto-hidden-start'
+Test-That '隠れているときにスタートメニューを開いても、一緒に出てくる' { Test-WidgetOnTop $widget }
+Close-StartMenu
 [Win]::SetAutoHide($taskbar, $false)
 Start-Sleep -Milliseconds 1500
 
@@ -643,6 +664,18 @@ $cpu = $app.TotalProcessorTime.TotalMilliseconds
 Start-Sleep -Seconds 10
 $app.Refresh()
 Write-Host ("  計測中の CPU 時間: {0:0} ms / 10 秒、メモリ: {1:0} MB" -f ($app.TotalProcessorTime.TotalMilliseconds - $cpu), ($app.PrivateMemorySize64 / 1MB))
+Stop-App
+
+Write-Host 'スタートメニューが開いている間に起動する'
+Open-StartMenu
+$app = Start-Process $Exe -PassThru
+Start-Sleep -Seconds 3
+Close-StartMenu
+Test-That '閉じると表示される' { Test-WidgetOnTop }
+$widget = Get-Widget
+Open-StartMenu
+Test-That '次にスタートメニューを開いても隠れない' { Test-WidgetOnTop $widget }
+Close-StartMenu
 Stop-App
 
 Write-Host '時間切れ'
