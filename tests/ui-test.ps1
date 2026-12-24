@@ -62,6 +62,7 @@ public static class Win
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE result);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE mode, int flags);
     [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowBand(IntPtr hwnd, out int band);
     [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(
         IntPtr hwnd, uint message, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
@@ -94,13 +95,8 @@ public static class Win
 
     public static uint ProcessOf(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd, out pid); return pid; }
 
-    // 2 つのウィンドウのうち、手前にあるほう
-    public static IntPtr Frontmost(IntPtr a, IntPtr b)
-    {
-        IntPtr first = IntPtr.Zero;
-        EnumWindows((h, p) => { if (h == a || h == b) first = h; return first == IntPtr.Zero; }, IntPtr.Zero);
-        return first;
-    }
+    // 重なり順の階層。スタートメニューを開いている間は、タスクバーが通常より手前の階層に移される
+    public static int Band(IntPtr hwnd) { int band; return GetWindowBand(hwnd, out band) ? band : -1; }
 
     public static bool SetResolution(int width, int height)
     {
@@ -227,12 +223,14 @@ function Invoke-Wheel([int] $notches) {
     Start-Sleep -Milliseconds 300
 }
 
-# ウィジェットの時間の部分（ボタンの左側）を押す
+# ウィジェットの時間の部分（ボタンの左側、縦置きなら上側）を押す
 function Invoke-Time([string] $button) {
     $element = Wait-Until { Find-Element (Get-Widget) $button } 3
     if (-not $element) { Test-That "「$button」が見つかる" $false; return }
     $r = $element.Current.BoundingRectangle
-    Invoke-Mouse ([int]($r.X - $r.Width)) ([int]($r.Y + $r.Height / 2))
+    $bar = Get-Rect $taskbar
+    if ($bar.Right - $bar.Left -gt $bar.Bottom - $bar.Top) { Invoke-Mouse ([int]($r.X - $r.Width)) ([int]($r.Y + $r.Height / 2)) }
+    else { Invoke-Mouse ([int]($r.X + $r.Width)) ([int]($r.Y - $r.Height / 2)) }
 }
 
 function Send-Keys([string] $keys) {
@@ -316,7 +314,7 @@ Write-Host "タスクバー: $([Win]::Describe($taskbar)) dpi=$([Win]::GetDpiFor
 Save-Screen '00-before'
 
 Start-Process notepad.exe
-$notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', $null); if ($h -ne [IntPtr]::Zero) { $h } } 20
+$notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', [NullString]::Value); if ($h -ne [IntPtr]::Zero) { $h } } 20
 Start-Sleep -Seconds 2
 if ([Win]::GetForegroundWindow() -ne $notepad) {
     $r = Get-Rect $notepad
@@ -338,9 +336,11 @@ Test-That 'タスクバーの中に収まっている' (Test-WidgetFollowsTaskba
 $tray = [Win]::FindWindowEx($taskbar, [IntPtr]::Zero, 'TrayNotifyWnd', $null)
 Test-That '通知領域のすぐ左にある' ($r.Right -eq (Get-Rect $tray).Left)
 Test-That '初回はパネルが開く' ([bool](Get-Panel))
+$r = Get-Rect (Get-Panel)
+$panelWidth = $r.Right - $r.Left
 Save-Screen '01-first-run'
 Send-Keys '{ESC}'
-Test-That 'Esc でパネルが閉じる' (-not (Get-Panel))
+Test-That 'Esc でパネルが閉じる' ([bool](Wait-Until { -not (Get-Panel) } 3))
 Test-That '閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
 
 Write-Host 'タスクバー上での操作'
@@ -425,8 +425,7 @@ $widget = Get-Widget
 Send-Keys '^{ESC}'
 Start-Sleep -Milliseconds 1500
 Save-Screen '10-start-menu'
-# スタートメニューが開いている間は、タスクバーもウィジェットも列挙の対象から外れることがある
-Test-That 'スタートメニューを開いても隠れない' ([Win]::IsWindowVisible($widget) -and [Win]::Frontmost($widget, $taskbar) -ne $taskbar)
+Test-That 'スタートメニューを開いても隠れない' ([Win]::Band($widget) -eq [Win]::Band($taskbar)) "階層 $([Win]::Band($widget)) / $([Win]::Band($taskbar))"
 Send-Keys '{ESC}'
 Start-Sleep -Milliseconds 800
 
@@ -458,7 +457,15 @@ $covered = Wait-Until { [Win]::ProcessOf([Win]::At(300, 300)) -eq $fullscreen.Id
 Invoke-Mouse 300 300
 Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen'
-Test-That '全画面のアプリの上には出ない' ($covered -and -not (Get-Widget))
+Test-That '全画面のアプリの上には出ない' ($covered -and -not (Test-WidgetOnTop))
+$widget = Get-Widget
+Send-Keys '^{ESC}'
+Start-Sleep -Milliseconds 1500
+Save-Screen '12-fullscreen-start'
+Test-That '全画面中にスタートメニューを開くと、タスクバーと一緒に出てくる' ([Win]::Band($widget) -eq [Win]::Band($taskbar)) "階層 $([Win]::Band($widget)) / $([Win]::Band($taskbar))"
+Send-Keys '{ESC}'
+Start-Sleep -Milliseconds 800
+Test-That 'スタートメニューを閉じると、また後ろに隠れる' (-not (Test-WidgetOnTop))
 $fullscreen.Kill()
 Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen-closed'
@@ -471,7 +478,7 @@ if (Test-Path $edge) {
     foreach ($what in '隠れる', '戻る') {
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         [System.Windows.Forms.SendKeys]::SendWait('{F11}')
-        $done = Wait-Until { [bool](Get-Widget) -eq ($what -eq '戻る') } 3
+        $done = Wait-Until { (Test-WidgetOnTop) -eq ($what -eq '戻る') } 3
         Test-That "ブラウザーの F11 ですぐに$what" ($done -and $watch.ElapsedMilliseconds -lt 700) "$($watch.ElapsedMilliseconds) ms"
         Start-Sleep -Seconds 2
     }
@@ -503,6 +510,8 @@ Invoke-Time 'タイマー: 一時停止'
 Start-Sleep -Milliseconds 400
 Save-Screen '14-scaled'
 Test-That '拡大率に合わせて表示し直す' ([Win]::GetDpiForWindow($taskbar) -gt $dpi -and (Test-WidgetFollowsTaskbar)) "$dpi → $([Win]::GetDpiForWindow($taskbar)) $([Win]::Describe((Get-Widget)))"
+$r = Get-Rect (Get-Panel)
+Test-That 'パネルの大きさも合っている' ($r.Right - $r.Left -eq $panelWidth * 1.5) "幅 $panelWidth → $($r.Right - $r.Left)"
 Send-Keys '{ESC}'
 [void][Win]::SetScale(0)
 Start-Sleep -Seconds 4

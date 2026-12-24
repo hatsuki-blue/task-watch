@@ -7,8 +7,7 @@ namespace TaskWatch.Shell;
 /// <summary>ある時点でのタスクバーの状態。</summary>
 internal sealed class TaskbarInfo
 {
-    private TaskbarInfo(
-        IntPtr handle, IntPtr trayHandle, PixelRect bounds, PixelRect? tray, PixelRect monitor, bool isTopmost)
+    private TaskbarInfo(IntPtr handle, IntPtr trayHandle, PixelRect bounds, PixelRect? tray, PixelRect monitor)
     {
         Handle = handle;
         TrayHandle = trayHandle;
@@ -16,7 +15,6 @@ internal sealed class TaskbarInfo
         Tray = tray;
         Monitor = monitor;
         Edge = TaskbarLayout.DetectEdge(bounds, monitor);
-        IsVisible = isTopmost && !TaskbarLayout.IsHidden(bounds, monitor);
     }
 
     public IntPtr Handle { get; }
@@ -29,12 +27,8 @@ internal sealed class TaskbarInfo
     public PixelRect Monitor { get; }
     public TaskbarEdge Edge { get; }
 
-    /// <summary>
-    /// 画面に見えているか。「自動的に隠す」で引っ込んでいるときと、全画面のアプリの後ろにあるときは false。
-    /// </summary>
-    public bool IsVisible { get; }
-
     public bool IsVertical => TaskbarLayout.IsVertical(Edge);
+    public bool IsHidden => TaskbarLayout.IsHidden(Bounds, Monitor);
 
     /// <summary>現在の状態を調べる。Explorer の再起動中などでタスクバーがなければ null を返す。</summary>
     public static TaskbarInfo? Read()
@@ -50,10 +44,7 @@ internal sealed class TaskbarInfo
             ? trayRect.ToPixelRect()
             : null;
 
-        // Explorer は、全画面のアプリが手前にある間だけタスクバーの最前面表示をやめる
-        bool isTopmost = (Native.GetWindowLong(handle, Native.GWL_EXSTYLE) & Native.WS_EX_TOPMOST) != 0;
-
-        return new TaskbarInfo(handle, trayHandle, bounds, tray, FindMonitor(handle, bounds), isTopmost);
+        return new TaskbarInfo(handle, trayHandle, bounds, tray, FindMonitor(handle, bounds));
     }
 
     private static PixelRect FindMonitor(IntPtr taskbar, PixelRect bounds)

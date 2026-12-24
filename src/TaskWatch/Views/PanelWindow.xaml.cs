@@ -19,6 +19,7 @@ public partial class PanelWindow : Window
 {
     private readonly TimerViewModel _timer;
     private readonly StopwatchViewModel _stopwatch;
+    private readonly Size _size; // 拡大率 100% での大きさ
     private IntPtr _previousWindow;
     private int _closedAt;
 
@@ -27,6 +28,7 @@ public partial class PanelWindow : Window
         _timer = timer;
         _stopwatch = stopwatch;
         InitializeComponent();
+        _size = new Size(Width, Height);
         TimerView.DataContext = timer;
         StopwatchView.DataContext = stopwatch;
         Buttons.DataContext = timer;
@@ -61,15 +63,7 @@ public partial class PanelWindow : Window
         bool wasVisible = IsVisible;
         if (!wasVisible) _previousWindow = Native.GetForegroundWindow();
         (tab == _timer ? TimerTab : StopwatchTab).IsChecked = true;
-
-        var handle = new WindowInteropHelper(this).EnsureHandle();
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        var bounds = TaskbarLayout.PlacePanel(
-            taskbar.Monitor, taskbar.Bounds, taskbar.Edge, target,
-            (int)Math.Round(Width * scale), (int)Math.Round(Height * scale));
-        Native.SetWindowPos(handle, IntPtr.Zero, bounds.Left, bounds.Top, 0, 0,
-            Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
-
+        Place(taskbar, target);
         Show();
         Activate();
         UpdateLayout();
@@ -120,6 +114,23 @@ public partial class PanelWindow : Window
                 return;
         }
         e.Handled = true;
+    }
+
+    /// <summary>位置と大きさを決める。隠れている間に拡大率が変わっていることもあるので、開くたびに行う。</summary>
+    private void Place(TaskbarInfo taskbar, PixelRect target)
+    {
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        double scale;
+        do
+        {
+            scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            var bounds = TaskbarLayout.PlacePanel(
+                taskbar.Monitor, taskbar.Bounds, taskbar.Edge, target,
+                (int)Math.Round(_size.Width * scale), (int)Math.Round(_size.Height * scale));
+            Native.SetWindowPos(handle, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height,
+                Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        }
+        while (VisualTreeHelper.GetDpi(this).DpiScaleX != scale); // 移った先のモニターで変わったら置き直す
     }
 
     /// <summary>閉じて、直前まで使っていたアプリに入力を戻す。</summary>

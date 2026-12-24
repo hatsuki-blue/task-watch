@@ -25,7 +25,7 @@ public enum CellLayout
 
 /// <summary>
 /// タスクバーに重ねて表示するウィンドウ。
-/// タスクバーを所有者にすることで、タスクバーが押されても後ろに回らないようにしている。
+/// タスクバーを所有者にすることで、スタートメニューを開いたときなども一緒に手前へ出る。
 /// </summary>
 public partial class WidgetWindow : Window
 {
@@ -91,14 +91,9 @@ public partial class WidgetWindow : Window
         _taskbar = taskbar;
         UpdateBounds();
 
-        var visibility = taskbar.IsVisible ? Visibility.Visible : Visibility.Hidden;
+        var visibility = taskbar.IsHidden ? Visibility.Hidden : Visibility.Visible;
         if (Visibility != visibility) Visibility = visibility;
-        // 全画面のアプリが閉じると、Explorer はタスクバーだけを最前面に戻すので、その手前に出し直す
-        if (taskbar.IsVisible && IsBehindTaskbar())
-        {
-            Native.SetWindowPos(_handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
-                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
-        }
+        StayInFrontOfTaskbar();
     }
 
     /// <summary>画面上での区画の位置を調べる。その区画が表示されていなければウィジェット全体の位置を返す。</summary>
@@ -171,15 +166,25 @@ public partial class WidgetWindow : Window
         Cells.UpdateLayout();
     }
 
-    private bool IsBehindTaskbar()
+    /// <summary>
+    /// 重なり順を、タスクバーのすぐ手前に揃える。Explorer は全画面のアプリが出入りすると、
+    /// タスクバーだけを後ろに下げたり最前面に戻したりして、所有しているウィンドウを置き去りにする。
+    /// </summary>
+    private void StayInFrontOfTaskbar()
     {
-        IntPtr first = IntPtr.Zero;
+        IntPtr previous = IntPtr.Zero;
+        bool found = false;
         Native.EnumWindows((hwnd, _) =>
         {
-            if (hwnd == _handle || hwnd == TaskbarHandle) first = hwnd;
-            return first == IntPtr.Zero; // 先に見つかったほうが手前にある
+            if (hwnd == TaskbarHandle) found = true;
+            else previous = hwnd;
+            return !found;
         }, IntPtr.Zero);
-        return first == TaskbarHandle;
+
+        // スタートメニューが開いている間は、タスクバーごと特別な階層に移されて列挙されない。そのままでよい
+        if (!found || previous == _handle) return;
+        Native.SetWindowPos(_handle, previous == IntPtr.Zero ? Native.HWND_TOPMOST : previous, 0, 0, 0, 0,
+            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
     }
 
     private PixelRect GetBounds() =>
