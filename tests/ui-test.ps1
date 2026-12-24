@@ -154,7 +154,10 @@ function Save-Screen([string] $name) {
     $image.Dispose()
 }
 
-function Test-That([string] $what, [bool] $ok, [string] $detail = '') {
+# $ok には結果か、しばらく待つと成り立つはずの条件（スクリプトブロック）を渡す
+function Test-That([string] $what, $ok, $detail = '') {
+    if ($ok -is [scriptblock]) { $ok = Wait-Until $ok 5 }
+    if ($detail -is [scriptblock]) { $detail = & $detail }
     Write-Host "$(if ($ok) { '  OK  ' } else { '  NG  ' }) $what $detail"
     if (-not $ok) {
         $failures.Add($what)
@@ -219,8 +222,6 @@ function Get-Texts($window) {
     }
 }
 
-function Wait-Text([string] $text) { [bool](Wait-Until { (Get-Texts (Get-Widget)) -contains $text } 3) }
-
 function Invoke-Mouse([int] $x, [int] $y, [string] $button = 'Left') {
     [void][Win]::SetCursorPos($x, $y)
     Start-Sleep -Milliseconds 120
@@ -251,6 +252,13 @@ function Invoke-Time([string] $button) {
     $bar = Get-Rect $taskbar
     if ($bar.Right - $bar.Left -gt $bar.Bottom - $bar.Top) { Invoke-Mouse ([int]($r.X - $r.Width)) ([int]($r.Y + $r.Height / 2)) }
     else { Invoke-Mouse ([int]($r.X + $r.Width)) ([int]($r.Y - $r.Height / 2)) }
+}
+
+# 時間の部分を押してパネルを開き、開くときの動きが終わるまで待つ
+function Open-Panel([string] $button) {
+    Invoke-Time $button
+    [void](Wait-Until { Get-Panel } 5)
+    Start-Sleep -Milliseconds 400
 }
 
 # ウィジェットを横にドラッグし、動いた距離を返す。画面のロックなどで途中で中断された場合も再現できる
@@ -366,32 +374,40 @@ Remove-Item -Recurse -Force $settingsFolder -ErrorAction Ignore
 Start-App
 $widget = Get-Widget
 Test-That 'ウィジェットが表示される' ([bool]$widget) $(if ($widget) { [Win]::Describe($widget) })
-Test-That 'タスクバーより手前にある' (Test-WidgetOnTop)
+Test-That 'タスクバーより手前にある' { Test-WidgetOnTop }
 $bar = Get-Rect $taskbar
-$r = Get-Rect $widget
-Test-That 'タスクバーの中に収まっている' (Test-WidgetFollowsTaskbar)
+Test-That 'タスクバーの中に収まっている' { Test-WidgetFollowsTaskbar }
 $tray = [Win]::FindWindowEx($taskbar, [IntPtr]::Zero, 'TrayNotifyWnd', $null)
-Test-That '通知領域のすぐ左にある' ($r.Right -eq (Get-Rect $tray).Left)
-Test-That '初回はパネルが開く' ([bool](Get-Panel))
+Test-That '通知領域のすぐ左にある' { (Get-Rect (Get-Widget)).Right -eq (Get-Rect $tray).Left }
+Test-That '初回はパネルが開く' { Get-Panel }
 $r = Get-Rect (Get-Panel)
 $panelWidth = $r.Right - $r.Left
 Save-Screen '01-first-run'
 Send-Keys '{ESC}'
-Test-That 'Esc でパネルが閉じる' ([bool](Wait-Until { -not (Get-Panel) } 3))
-Test-That '閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
+Test-That 'Esc でパネルが閉じる' { -not (Get-Panel) }
+Test-That '閉じると作業中のアプリに戻る' { [Win]::GetForegroundWindow() -eq $foreground } { [Win]::Describe([Win]::GetForegroundWindow()) }
+
+# 画面の部品を初めて調べるときは準備に数秒かかることがあるので、操作の確認に影響しないよう先に済ませておく
+$watch = [System.Diagnostics.Stopwatch]::StartNew()
+$ignored = [IntPtr]::Zero
+[void][Win]::SendMessageTimeout((Get-Widget), 0, [IntPtr]::Zero, '', 2, 5000, [ref] $ignored) # WM_NULL
+$response = $watch.ElapsedMilliseconds
+$ready = Wait-Until { (Get-Texts (Get-Widget)) -contains '05:00' } 20
+Test-That '最初は 5 分になっている' $ready
+Write-Host "  アプリの応答: $response ms、画面の部品を調べる準備: $($watch.ElapsedMilliseconds - $response) ms"
 
 Write-Host 'タスクバー上での操作'
 $r = Get-Rect (Get-Widget)
 [void][Win]::SetCursorPos($r.Left + 30, $r.Top + 14)
 Start-Sleep -Milliseconds 300
 Invoke-Wheel 2
-Test-That 'ホイールで 1 分ずつ増える' (Wait-Text '07:00') ((Get-Texts (Get-Widget)) -join ' ')
+Test-That 'ホイールで 1 分ずつ増える' { (Get-Texts (Get-Widget)) -contains '07:00' }
 Invoke-Wheel -2
-Test-That 'ホイールで 1 分ずつ減る' (Wait-Text '05:00') ((Get-Texts (Get-Widget)) -join ' ')
+Test-That 'ホイールで 1 分ずつ減る' { (Get-Texts (Get-Widget)) -contains '05:00' }
 Invoke-Element (Get-Widget) 'タイマー: 開始'
-Test-That 'タイマーが始まる' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
+Test-That 'タイマーが始まる' { Find-Element (Get-Widget) 'タイマー: 一時停止' }
 Invoke-Element (Get-Widget) 'ストップウォッチ: 開始'
-Test-That 'ストップウォッチが始まる' ([bool](Find-Element (Get-Widget) 'ストップウォッチ: 一時停止'))
+Test-That 'ストップウォッチが始まる' { Find-Element (Get-Widget) 'ストップウォッチ: 一時停止' }
 Test-That '操作してもフォーカスを奪わない' ([Win]::GetForegroundWindow() -eq $foreground)
 Start-Sleep -Milliseconds 1200
 Save-Screen '02-running'
@@ -401,57 +417,53 @@ Start-Sleep -Milliseconds 700
 Invoke-Element (Get-Widget) 'ストップウォッチ: ラップ'
 
 Write-Host '操作パネル'
-Invoke-Time 'ストップウォッチ: 一時停止'
-Start-Sleep -Milliseconds 400
-Test-That '時間を押すとパネルが開く' ([bool](Get-Panel))
+Open-Panel 'ストップウォッチ: 一時停止'
+Test-That '時間を押すとパネルが開く' { Get-Panel }
 Save-Screen '04-stopwatch-panel'
 Set-Clipboard 'なし'
 Invoke-Element (Get-Panel) 'ラップをコピー'
-Start-Sleep -Milliseconds 300
+[void](Wait-Until { @(Get-Clipboard).Count -ge 3 } 5)
 $clipboard = @(Get-Clipboard)
 Test-That 'ラップをコピーできる' ($clipboard.Count -ge 3 -and $clipboard[1] -match '^\d+\t[\d:.]+\t[\d:.]+$') ($clipboard -join ' / ')
-Invoke-Time 'タイマー: 一時停止'
-Start-Sleep -Milliseconds 400
+Open-Panel 'タイマー: 一時停止'
 Save-Screen '05-timer-panel'
 Invoke-Time 'タイマー: 一時停止'
-Test-That 'もう一度押すとパネルが閉じる' (-not (Get-Panel))
-Invoke-Time 'タイマー: 一時停止'
+Test-That 'もう一度押すとパネルが閉じる' { -not (Get-Panel) }
+Open-Panel 'タイマー: 一時停止'
 Invoke-Notepad
-Test-That 'ほかの場所を押すとパネルが閉じる' (-not (Get-Panel))
+Test-That 'ほかの場所を押すとパネルが閉じる' { -not (Get-Panel) }
 Invoke-Element (Get-Widget) 'タイマー: リセット'
-Invoke-Time 'タイマー: 開始'
-Start-Sleep -Milliseconds 300
+Open-Panel 'タイマー: 開始'
 Send-Keys '3{TAB}2'
 Save-Screen '06-edit'
 Send-Keys '{ENTER}'
-$texts = (Get-Texts (Get-Widget)) -join ' '
-Test-That 'キーボードで時間を入れて始められる' ($texts -match '03:0[12]') $texts
+Test-That 'キーボードで時間を入れて始められる' {
+    (Find-Element (Get-Widget) 'タイマー: 一時停止') -and ((Get-Texts (Get-Widget)) -match '^03:0[0-2]$') } { (Get-Texts (Get-Widget)) -join ' ' }
 Send-Keys '{ESC}'
 
 Write-Host 'メニュー'
 $menu = Open-Menu
-Test-That '右クリックでメニューが開く' ([bool]$menu)
+Test-That '右クリックでメニューが開く' $menu
 Save-Screen '07-menu'
 Invoke-Notepad
-Test-That 'ほかの場所を押すとメニューが閉じる' ($menu -and -not [Win]::IsWindowVisible($menu) -and [bool](Get-Widget))
+Test-That 'ほかの場所を押すとメニューが閉じる' { $menu -and -not [Win]::IsWindowVisible($menu) -and (Get-Widget) }
 $menu = Open-Menu
-Test-That 'もう一度開ける' ([bool]$menu)
+Test-That 'もう一度開ける' $menu
 Send-Keys '{ESC}'
-Test-That 'Esc でメニューが閉じる' ($menu -and -not [Win]::IsWindowVisible($menu))
-Test-That 'メニューを閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
+Test-That 'Esc でメニューが閉じる' { $menu -and -not [Win]::IsWindowVisible($menu) }
+Test-That 'メニューを閉じると作業中のアプリに戻る' { [Win]::GetForegroundWindow() -eq $foreground } { [Win]::Describe([Win]::GetForegroundWindow()) }
 [void](Open-Menu)
 Send-Keys '{DOWN}{DOWN}{DOWN}{ENTER}'
+Test-That 'キーボードで選べる（横並び）' { (Get-Content $settingsPath) -contains 'SideBySide=True' }
 Save-Screen '08-side-by-side'
-$wide = Get-Rect (Get-Widget)
-Test-That 'キーボードで選べる（横並び）' ((Get-Content $settingsPath) -contains 'SideBySide=True') "幅 $($wide.Right - $wide.Left)"
 [void](Open-Menu)
 Send-Keys '{DOWN}{DOWN}{DOWN}{ENTER}'
-$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+Test-That 'もう一度選ぶと元に戻る' { (Get-Content $settingsPath) -contains 'SideBySide=False' }
+function Get-Autostart { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction Ignore).TaskWatch }
 Invoke-Element (Open-Menu) 'サインイン時に自動で起動'
-$command = (Get-ItemProperty $run -ErrorAction Ignore).TaskWatch
-Test-That '自動起動を登録できる' ($command -eq "`"$Exe`"") $command
+Test-That '自動起動を登録できる' { (Get-Autostart) -eq "`"$Exe`"" } { Get-Autostart }
 Invoke-Element (Open-Menu) 'サインイン時に自動で起動'
-Test-That '自動起動をやめられる' ($null -eq (Get-ItemProperty $run -ErrorAction Ignore).TaskWatch)
+Test-That '自動起動をやめられる' { -not (Get-Autostart) }
 
 Write-Host 'タスクバーとの重なり'
 $r = Get-Rect (Get-Widget)
@@ -474,8 +486,7 @@ Save-Screen '11-dragged'
 $moved = Invoke-Drag 60 -Interrupt
 Test-That '途中で中断されても、その位置に落ち着く' ($moved -gt 0 -and $moved -le 60) $moved
 Invoke-Time 'タイマー: 一時停止'
-Start-Sleep -Milliseconds 400
-Test-That '中断したあとも、押せばパネルが開く' ([bool](Get-Panel))
+Test-That '中断したあとも、押せばパネルが開く' { Get-Panel }
 Send-Keys '{ESC}'
 
 Write-Host '全画面のアプリ'
@@ -498,13 +509,15 @@ Send-Keys '^{ESC}'
 Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen-start'
 Test-That '全画面中にスタートメニューを開くと、タスクバーと一緒に出てくる' ([Win]::Band($widget) -eq [Win]::Band($taskbar)) "階層 $([Win]::Band($widget)) / $([Win]::Band($taskbar))"
+Invoke-Element $widget 'タイマー: 一時停止'
+Test-That 'そのまま操作できる' { Find-Element $widget 'タイマー: 再開' }
 Send-Keys '{ESC}'
-Start-Sleep -Milliseconds 800
-Test-That 'スタートメニューを閉じると、また後ろに隠れる' (-not (Test-WidgetOnTop))
+Test-That 'スタートメニューを閉じると、また後ろに隠れる' { [Win]::Band($widget) -eq 1 -and -not (Test-WidgetOnTop) }
 $fullscreen.Kill()
 Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen-closed'
-Test-That '全画面をやめると戻る' (Test-WidgetOnTop)
+Test-That '全画面をやめると戻る' { Test-WidgetOnTop }
+Invoke-Element (Get-Widget) 'タイマー: 再開'
 
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 if (Test-Path $edge) {
@@ -554,8 +567,7 @@ Set-ItemProperty $personalize SystemUsesLightTheme $opposite -Type DWord
 $ignored = [IntPtr]::Zero
 [void][Win]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 1000, [ref] $ignored)
 Start-Sleep -Milliseconds 2500
-Invoke-Time 'タイマー: 一時停止'
-Start-Sleep -Milliseconds 400
+Open-Panel 'タイマー: 一時停止'
 Save-Screen '14-other-theme'
 Send-Keys '{ESC}'
 
@@ -563,16 +575,16 @@ Write-Host '拡大率 150%'
 $dpi = [Win]::GetDpiForWindow($taskbar)
 Write-Host "  変更: $([Win]::SetScale(2))"
 Start-Sleep -Seconds 4
-Invoke-Time 'タイマー: 一時停止'
-Start-Sleep -Milliseconds 400
+Open-Panel 'タイマー: 一時停止'
 Save-Screen '15-scaled'
-Test-That '拡大率に合わせて表示し直す' ([Win]::GetDpiForWindow($taskbar) -gt $dpi -and (Test-WidgetFollowsTaskbar)) "$dpi → $([Win]::GetDpiForWindow($taskbar)) $([Win]::Describe((Get-Widget)))"
+Test-That '拡大率に合わせて表示し直す' { [Win]::GetDpiForWindow($taskbar) -gt $dpi -and (Test-WidgetFollowsTaskbar) } {
+    "$dpi → $([Win]::GetDpiForWindow($taskbar)) $([Win]::Describe((Get-Widget)))" }
 $r = Get-Rect (Get-Panel)
 Test-That 'パネルの大きさも合っている' ($r.Right - $r.Left -eq $panelWidth * 1.5) "幅 $panelWidth → $($r.Right - $r.Left)"
 Send-Keys '{ESC}'
 [void][Win]::SetScale(0)
 Start-Sleep -Seconds 4
-Test-That '拡大率を戻しても合っている' ([Win]::GetDpiForWindow($taskbar) -eq $dpi -and (Test-WidgetFollowsTaskbar)) ([Win]::Describe((Get-Widget)))
+Test-That '拡大率を戻しても合っている' { [Win]::GetDpiForWindow($taskbar) -eq $dpi -and (Test-WidgetFollowsTaskbar) } { [Win]::Describe((Get-Widget)) }
 
 Write-Host '自動的に隠す'
 $bar = Get-Rect $taskbar
@@ -580,14 +592,12 @@ $bar = Get-Rect $taskbar
 Invoke-Notepad
 Start-Sleep -Milliseconds 2500
 Save-Screen '16-auto-hidden'
-Test-That 'タスクバーと一緒に隠れる' (-not (Get-Widget)) $(if (Get-Widget) { [Win]::Describe((Get-Widget)) })
+Test-That 'タスクバーと一緒に隠れる' { -not (Get-Widget) }
 [void][Win]::SetCursorPos([int]($bar.Right / 2), $bar.Bottom - 1)
 [Win]::mouse_event(1, 1, 5, 0, [IntPtr]::Zero) # 実際の移動として伝わるようにする
 Start-Sleep -Milliseconds 1500
 Save-Screen '16-auto-shown'
-$bar2 = Get-Rect $taskbar
-$r = if (Get-Widget) { Get-Rect (Get-Widget) }
-Test-That 'タスクバーと一緒に出てくる' ($r -and $r.Top -eq $bar2.Top) "$($r.Top) / $($bar2.Top)"
+Test-That 'タスクバーと一緒に出てくる' { (Get-Widget) -and (Get-Rect (Get-Widget)).Top -eq (Get-Rect $taskbar).Top }
 [Win]::SetAutoHide($taskbar, $false)
 Start-Sleep -Milliseconds 1500
 
@@ -602,8 +612,8 @@ function Restart-Explorer {
 }
 Restart-Explorer
 Save-Screen '17-explorer-restarted'
-Test-That '再起動後のタスクバーにも表示される' ((Test-WidgetOnTop) -and (Test-WidgetFollowsTaskbar))
-Test-That 'タイマーは動き続けている' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
+Test-That '再起動後のタスクバーにも表示される' { (Test-WidgetOnTop) -and (Test-WidgetFollowsTaskbar) }
+Test-That 'タイマーは動き続けている' { Find-Element (Get-Widget) 'タイマー: 一時停止' }
 
 if ($isWindows10) {
     Write-Host '縦置きのタスクバー（Windows 10 のみ）'
@@ -613,10 +623,10 @@ if ($isWindows10) {
         $settings[12] = $edge
         Set-ItemProperty $rects Settings $settings
         Restart-Explorer
-        Invoke-Time 'タイマー: 一時停止'
-        Start-Sleep -Milliseconds 500
+        Open-Panel 'タイマー: 一時停止'
         Save-Screen "17-edge-$edge"
-        Test-That "端が変わっても合っている ($edge)" ((Test-WidgetFollowsTaskbar) -and (Get-Panel)) "$([Win]::Describe($taskbar)) / $([Win]::Describe((Get-Widget)))"
+        Test-That "端が変わっても合っている ($edge)" { (Test-WidgetFollowsTaskbar) -and (Get-Panel) } {
+            "$([Win]::Describe($taskbar)) / $([Win]::Describe((Get-Widget)))" }
         Send-Keys '{ESC}'
     }
 }
@@ -624,7 +634,7 @@ if ($isWindows10) {
 Write-Host '二重起動'
 $second = Start-Process $Exe -PassThru
 Test-That '2 つ目はすぐに終了する' ($second.WaitForExit(5000))
-Test-That '動いているほうのパネルが開く' ([bool](Wait-Until { Get-Panel } 3))
+Test-That '動いているほうのパネルが開く' { Get-Panel }
 Send-Keys '{ESC}'
 
 Write-Host '負荷'
@@ -645,11 +655,10 @@ Start-Sleep -Seconds 5
 $app.Refresh()
 Write-Host ("  待機中の CPU 時間: {0:0} ms / 5 秒" -f ($app.TotalProcessorTime.TotalMilliseconds - $cpu))
 Invoke-Element (Get-Widget) 'タイマー: 開始'
-$stop = Wait-Until { Find-Element (Get-Widget) 'タイマー: 停止' } 5
-Test-That '時間切れになる' ([bool]$stop)
+Test-That '時間切れになる' { Find-Element (Get-Widget) 'タイマー: 停止' }
 foreach ($i in 1..4) { Save-Screen "18-finished-$i"; Start-Sleep -Milliseconds 300 }
 Invoke-Time 'タイマー: 停止'
-Test-That '点滅中に時間を押すと止まる' ([bool](Find-Element (Get-Widget) 'タイマー: 開始'))
+Test-That '点滅中に時間を押すと止まる' { Find-Element (Get-Widget) 'タイマー: 開始' }
 Start-Sleep -Milliseconds 1000
 Save-Screen '19-stopped'
 
