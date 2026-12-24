@@ -1,0 +1,46 @@
+name: ビルド
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ビルドと単体テスト
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: dotnet test tests/TaskWatch.Tests -c Release
+      - run: dotnet build src/TaskWatch -c Release
+      - uses: actions/upload-artifact@v7
+        with:
+          path: src/TaskWatch/bin/Release/net48/TaskWatch.exe
+          archive: false # zip にせず、exe をそのままダウンロードできるようにする
+          if-no-files-found: error
+
+  ui:
+    name: 画面の動作確認
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        # 2022 は Windows 10 と、2025 は Windows 11 と同じ世代のタスクバーを持つ
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: TaskWatch.exe
+          path: app
+      - run: ./tests/ui-test.ps1 -Exe app/TaskWatch.exe -Output ui-test-results
+        shell: pwsh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: 画面-${{ matrix.os }}
+          path: ui-test-results

@@ -1,0 +1,99 @@
+<UserControl x:Class="TaskWatch.Views.DurationEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="clr-namespace:TaskWatch.Views"
+             Focusable="False">
+
+    <UserControl.Resources>
+        <Style x:Key="Step" TargetType="RepeatButton" BasedOn="{StaticResource PlainButton}">
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextDim}"/>
+        </Style>
+
+        <Style x:Key="Field" TargetType="TextBox">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="MaxLength" Value="2"/>
+            <Setter Property="FontSize" Value="32"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource Text}"/>
+            <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+            <!-- 日本語入力がオンのままでも数字をそのまま打てるようにする -->
+            <Setter Property="InputMethod.IsInputMethodEnabled" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Face" CornerRadius="4" Background="Transparent">
+                            <Grid>
+                                <ScrollViewer x:Name="PART_ContentHost" Margin="0,-3,0,0" VerticalAlignment="Center"/>
+                                <Border x:Name="Line" Height="2" VerticalAlignment="Bottom" CornerRadius="0,0,4,4"
+                                        Background="{DynamicResource Accent}" Visibility="Hidden"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource Control}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource Control}"/>
+                                <Setter TargetName="Line" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Unit" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFaint}"/>
+        </Style>
+
+        <Style x:Key="Colon" TargetType="TextBlock">
+            <Setter Property="Text" Value=":"/>
+            <Setter Property="FontSize" Value="28"/>
+            <Setter Property="Margin" Value="0,19,0,0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFaint}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- Tag は上下ボタンやホイールで動かす幅（秒） -->
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Tag="3600" Background="Transparent" MouseWheel="OnMouseWheel">
+            <RepeatButton Style="{StaticResource Step}" Click="OnUp" AutomationProperties.Name="時間を増やす">
+                <v:Icon Data="{x:Static v:Icons.Up}"/>
+            </RepeatButton>
+            <TextBox x:Name="Hours" Style="{StaticResource Field}" AutomationProperties.Name="時間"/>
+            <TextBlock Style="{StaticResource Unit}" Text="時間"/>
+            <RepeatButton Style="{StaticResource Step}" Click="OnDown" AutomationProperties.Name="時間を減らす">
+                <v:Icon Data="{x:Static v:Icons.Down}"/>
+            </RepeatButton>
+        </StackPanel>
+        <TextBlock Style="{StaticResource Colon}"/>
+        <StackPanel Tag="60" Background="Transparent" MouseWheel="OnMouseWheel">
+            <RepeatButton Style="{StaticResource Step}" Click="OnUp" AutomationProperties.Name="分を増やす">
+                <v:Icon Data="{x:Static v:Icons.Up}"/>
+            </RepeatButton>
+            <TextBox x:Name="Minutes" Style="{StaticResource Field}" AutomationProperties.Name="分"/>
+            <TextBlock Style="{StaticResource Unit}" Text="分"/>
+            <RepeatButton Style="{StaticResource Step}" Click="OnDown" AutomationProperties.Name="分を減らす">
+                <v:Icon Data="{x:Static v:Icons.Down}"/>
+            </RepeatButton>
+        </StackPanel>
+        <TextBlock Style="{StaticResource Colon}"/>
+        <StackPanel Tag="1" Background="Transparent" MouseWheel="OnMouseWheel">
+            <RepeatButton Style="{StaticResource Step}" Click="OnUp" AutomationProperties.Name="秒を増やす">
+                <v:Icon Data="{x:Static v:Icons.Up}"/>
+            </RepeatButton>
+            <TextBox x:Name="Seconds" Style="{StaticResource Field}" AutomationProperties.Name="秒"/>
+            <TextBlock Style="{StaticResource Unit}" Text="秒"/>
+            <RepeatButton Style="{StaticResource Step}" Click="OnDown" AutomationProperties.Name="秒を減らす">
+                <v:Icon Data="{x:Static v:Icons.Down}"/>
+            </RepeatButton>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

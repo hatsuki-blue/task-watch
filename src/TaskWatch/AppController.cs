@@ -1,0 +1,233 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using TaskWatch.Core;
+using TaskWatch.Shell;
+using TaskWatch.ViewModels;
+using TaskWatch.Views;
+
+namespace TaskWatch;
+
+/// <summary>計時、タスクバー上の表示、操作パネル、通知を組み合わせて、アプリ全体を動かす。</summary>
+internal sealed class AppController : IDisposable
+{
+    private readonly bool _isFirstRun;
+    private readonly AppSettings _settings;
+    private readonly TimerViewModel _timer;
+    private readonly StopwatchViewModel _stopwatch;
+    private readonly PanelWindow _panel;
+    private readonly TaskbarWatcher _taskbar = new();
+    private readonly TrayIcon _tray = new("Task Watch");
+    private readonly AlarmSound _alarm = new();
+    private readonly DispatcherTimer _refreshTimer = new(DispatcherPriority.Normal);
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private WidgetWindow? _widget;
+
+    public AppController()
+    {
+        var saved = SettingsFile.Load();
+        _isFirstRun = saved == null;
+        _settings = saved ?? new AppSettings();
+
+        Theme.Refresh(Application.Current.Resources);
+
+        var clock = new SystemClock();
+        _timer = new TimerViewModel(new CountdownTimer(clock, _settings.TimerDuration), clock);
+        _stopwatch = new StopwatchViewModel(new LapStopwatch(clock), clock);
+        _panel = new PanelWindow(_timer, _stopwatch);
+
+        _timer.StateChanged += (_, _) => OnTimerChanged();
+        _timer.Finished += (_, _) => OnTimerFinished();
+        _stopwatch.StateChanged += (_, _) => UpdateRefreshTimer();
+        _panel.MenuRequested += button => OpenMenu(button);
+        _panel.IsVisibleChanged += (_, _) => UpdateRefreshTimer();
+        _tray.Clicked += OnTrayClicked;
+        _tray.MenuRequested += () => OpenMenu(null);
+        _tray.NotificationClicked += OpenPanel;
+        _taskbar.Checked += OnTaskbarChecked;
+        _refreshTimer.Tick += (_, _) => Refresh();
+        _saveTimer.Tick += (_, _) => SaveNow();
+    }
+
+    public void Start()
+    {
+        Autostart.UpdatePath();
+        _taskbar.Start();
+        if (!_isFirstRun) return;
+
+        // 初めて使うときは、どこに表示されたか分かるようにパネルを開いて見せる
+        SaveNow();
+        OpenPanel();
+    }
+
+    public void Dispose()
+    {
+        SaveNow();
+        _refreshTimer.Stop();
+        _taskbar.Dispose();
+        _alarm.Dispose();
+        _tray.Dispose();
+    }
+
+    /// <summary>操作パネルを開く。すでに開いていれば手前に出す。</summary>
+    public void OpenPanel()
+    {
+        var tab = DefaultTab;
+        if (_taskbar.Current is { } taskbar) _panel.Open(taskbar, GetTarget(taskbar, tab), tab);
+    }
+
+    /// <summary>通知領域のアイコンなどから開いたときに見せるタブ。動いているほうを優先する。</summary>
+    private CellViewModel DefaultTab =>
+        _timer.NeedsRefresh || _timer.IsFinished ? _timer
+        : _stopwatch.NeedsRefresh || !_settings.ShowTimer ? _stopwatch
+        : _timer;
+
+    private PixelRect GetTarget(TaskbarInfo taskbar, CellViewModel tab) =>
+        _widget?.GetCellBounds(tab) ?? taskbar.Tray ?? taskbar.Bounds;
+
+    // ---- タスクバーへの追従 ----
+
+    private void OnTaskbarChecked()
+    {
+        Theme.Refresh(Application.Current.Resources);
+
+        if (_taskbar.Current is not { } taskbar) return;
+        if (_widget != null && _widget.TaskbarHandle != taskbar.Handle) _widget.Close();
+        if (_widget == null) CreateWidget(taskbar);
+        _widget!.Follow(taskbar);
+    }
+
+    private void CreateWidget(TaskbarInfo taskbar)
+    {
+        var widget = new WidgetWindow(taskbar, _settings, _timer, _stopwatch);
+        // Explorer が終了すると、所有者のタスクバーと一緒にウィジェットも閉じられる
+        widget.Closed += (_, _) => _widget = null;
+        widget.CellClicked += OnCellClicked;
+        widget.MenuRequested += () => OpenMenu(widget);
+        widget.Moved += SaveNow;
+        _widget = widget;
+        widget.Show();
+    }
+
+    private void OnCellClicked(CellViewModel cell)
+    {
+        // 時間切れの点滅中は、どこを押しても止められるようにする
+        if (cell == _timer && _timer.IsFinished) _timer.PrimaryCommand.Execute(null);
+        else if (_taskbar.Current is { } taskbar) _panel.Toggle(taskbar, GetTarget(taskbar, cell), cell);
+    }
+
+    private void OnTrayClicked()
+    {
+        if (!_panel.WasJustClosed) OpenPanel();
+    }
+
+    // ---- 計時 ----
+
+    private void OnTimerChanged()
+    {
+        if (_timer.Duration > TimeSpan.Zero && _timer.Duration != _settings.TimerDuration)
+        {
+            _settings.TimerDuration = _timer.Duration;
+            SaveSoon();
+        }
+        if (!_timer.IsAlarming) _alarm.Stop();
+        UpdateRefreshTimer();
+    }
+
+    private void OnTimerFinished()
+    {
+        if (_settings.PlaySound) _alarm.Start();
+        _tray.Notify("時間になりました", $"{TimeText.InWords(_timer.Duration)}のタイマーが終わりました。");
+    }
+
+    private void Refresh()
+    {
+        _timer.Refresh();
+        _stopwatch.Refresh();
+        if (!_timer.IsAlarming) _alarm.Stop();
+        UpdateRefreshTimer();
+    }
+
+    /// <summary>表示の更新間隔を決める。何も動いていなければ止めて、CPU を使わないようにする。</summary>
+    private void UpdateRefreshTimer()
+    {
+        bool needsRefresh = _timer.NeedsRefresh || _stopwatch.NeedsRefresh;
+        int milliseconds = _stopwatch.NeedsRefresh ? (_panel.IsVisible ? 33 : 50) : 100;
+        if (_refreshTimer.Interval.TotalMilliseconds != milliseconds)
+            _refreshTimer.Interval = TimeSpan.FromMilliseconds(milliseconds);
+        if (_refreshTimer.IsEnabled != needsRefresh) _refreshTimer.IsEnabled = needsRefresh;
+    }
+
+    // ---- メニューと設定 ----
+
+    private void OpenMenu(UIElement? target)
+    {
+        var menu = new ContextMenu();
+        AddToggle("タイマーを表示", _settings.ShowTimer, _settings.ShowStopwatch, on =>
+        {
+            _settings.ShowTimer = on;
+            _widget?.UpdateVisibleCells();
+        });
+        AddToggle("ストップウォッチを表示", _settings.ShowStopwatch, _settings.ShowTimer, on =>
+        {
+            _settings.ShowStopwatch = on;
+            _widget?.UpdateVisibleCells();
+        });
+        menu.Items.Add(new Separator());
+        AddToggle("時間になったら音を鳴らす", _settings.PlaySound, true, on =>
+        {
+            _settings.PlaySound = on;
+            if (!on) _alarm.Stop();
+        });
+        AddToggle("サインイン時に自動で起動", Autostart.IsEnabled, true, on => Autostart.IsEnabled = on);
+        menu.Items.Add(new Separator());
+        var exit = new MenuItem { Header = "Task Watch を終了" };
+        exit.Click += (_, _) => Application.Current.Shutdown();
+        menu.Items.Add(exit);
+
+        if (target is Button)
+        {
+            menu.PlacementTarget = target;
+            menu.Placement = PlacementMode.Bottom;
+        }
+        else
+        {
+            menu.PlacementTarget = _widget;
+            menu.Placement = PlacementMode.MousePoint;
+        }
+        _panel.KeepsOpen = true;
+        menu.Closed += (_, _) => _panel.KeepsOpen = false;
+        menu.IsOpen = true;
+
+        // ほかの場所をクリックしたときにメニューが閉じるよう、手前のアプリになっておく
+        if (!_panel.IsActive && PresentationSource.FromVisual(menu) is HwndSource source)
+            Native.SetForegroundWindow(source.Handle);
+
+        void AddToggle(string header, bool isOn, bool isEnabled, Action<bool> apply)
+        {
+            var item = new MenuItem { Header = header, IsChecked = isOn, IsEnabled = isEnabled };
+            item.Click += (_, _) =>
+            {
+                apply(!isOn);
+                SaveNow();
+            };
+            menu.Items.Add(item);
+        }
+    }
+
+    /// <summary>続けて変更されることが多い設定は、落ち着いてからまとめて保存する。</summary>
+    private void SaveSoon()
+    {
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void SaveNow()
+    {
+        _saveTimer.Stop();
+        SettingsFile.Save(_settings);
+    }
+}
