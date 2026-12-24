@@ -64,7 +64,6 @@ public partial class PanelWindow : Window
         if (!wasVisible) _previousWindow = Native.GetForegroundWindow();
         (tab == _timer ? TimerTab : StopwatchTab).IsChecked = true;
         Place(taskbar, target);
-        if (Experiment.Mode == 3) ShowActivated = !taskbar.IsRaised;
         Show();
         Activate();
         UpdateLayout();
@@ -74,7 +73,7 @@ public partial class PanelWindow : Window
         bool hasFocus = Native.GetForegroundWindow() == new WindowInteropHelper(this).Handle;
         if (!hasFocus) _previousWindow = IntPtr.Zero;
         if (hasFocus && tab == _timer && _timer.IsEditable) Editor.FocusMinutes();
-        else if (hasFocus || Experiment.Mode != 3) Root.Focus();
+        else Root.Focus();
 
         if (!wasVisible && SystemParameters.ClientAreaAnimation) PlayOpenAnimation();
     }

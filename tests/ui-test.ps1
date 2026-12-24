@@ -264,6 +264,7 @@ function Open-Panel([string] $button, $widget = (Get-Widget)) {
 # ウィジェットを横にドラッグし、動いた距離を返す。画面のロックなどで途中で中断された場合も再現できる
 function Invoke-Drag([int] $distance, [switch] $Interrupt) {
     $r = Get-Rect (Get-Widget)
+    $trayLeft = (Get-Rect $tray).Left
     $x = $r.Left + 40
     $y = $r.Top + 14
     [void][Win]::SetCursorPos($x, $y)
@@ -277,7 +278,10 @@ function Invoke-Drag([int] $distance, [switch] $Interrupt) {
     }
     [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 1300
-    (Get-Rect (Get-Widget)).Left - $r.Left
+    $moved = (Get-Rect (Get-Widget)).Left - $r.Left
+    # 離したあとに通知領域のアイコンが増減すると、ウィジェットも一緒に動くので、その分を除く
+    if ($moved -ne $distance) { $moved -= (Get-Rect $tray).Left - $trayLeft }
+    $moved
 }
 
 function Send-Keys([string] $keys) {
@@ -510,13 +514,14 @@ Test-That 'スタートメニューを閉じても隠れない' { Test-WidgetOnT
 
 Write-Host 'スタートメニューを開いたままの操作'
 # スタートメニューが開いている間は、パネルの中を押すまでフォーカスを移せない
+Invoke-Notepad
 Open-StartMenu
 Open-Panel 'タイマー: 一時停止' $widget
 Save-Screen '10-start-menu-panel'
 Test-That 'パネルを開ける' { Get-Panel }
 Close-StartMenu
 Test-That 'スタートメニューを閉じるとパネルも閉じる' { -not (Get-Panel) }
-Test-That '作業中のアプリに戻る' { [Win]::GetForegroundWindow() -eq $foreground }
+Test-That '作業中のアプリに戻る' { [Win]::GetForegroundWindow() -eq $foreground } { [Win]::Describe([Win]::GetForegroundWindow()) }
 Open-StartMenu
 Open-Panel 'タイマー: 一時停止' $widget
 Invoke-Element (Get-Panel) '+1分'
