@@ -178,7 +178,7 @@ $env:PROBE_START = 'full'
 $p = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $form
 Start-Sleep -Milliseconds 5000
 [Probe]::Note('Ctrl+Esc'); [System.Windows.Forms.SendKeys]::SendWait('^{ESC}')
-Start-Sleep -Milliseconds 2500
+Start-Sleep -Milliseconds 2500; Shot '95-fullscreen-start'
 [Probe]::Note('Esc'); [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 Start-Sleep -Milliseconds 2000
 [Probe]::Note('終了'); $p.Kill()
