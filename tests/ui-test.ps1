@@ -62,7 +62,6 @@ public static class Win
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE result);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE mode, int flags);
     [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
-    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfo(uint action, uint param, ref int value, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowBand(IntPtr hwnd, out int band);
     [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(
@@ -95,13 +94,6 @@ public static class Win
     public static IntPtr At(int x, int y) { return WindowFromPoint(new POINT { X = x, Y = y }); }
 
     public static uint ProcessOf(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd, out pid); return pid; }
-
-    // ホイールの回転をどのウィンドウに送るか。0: 入力中のウィンドウ、2: マウスの下のウィンドウ（Windows 10 / 11 の既定）
-    public static int WheelRouting
-    {
-        get { int value = -1; SystemParametersInfo(0x201C, 0, ref value, 0); return value; }
-        set { SystemParametersInfo(0x201D, 0, ref value, 0); }
-    }
 
     // 重なり順の階層。スタートメニューを開いている間は、タスクバーが通常より手前の階層に移される
     public static int Band(IntPtr hwnd) { int band; return GetWindowBand(hwnd, out band) ? band : -1; }
@@ -208,6 +200,8 @@ function Get-Texts($window) {
         $element.Current.Name
     }
 }
+
+function Wait-Text([string] $text) { [bool](Wait-Until { (Get-Texts (Get-Widget)) -contains $text } 3) }
 
 function Invoke-Mouse([int] $x, [int] $y, [string] $button = 'Left') {
     [void][Win]::SetCursorPos($x, $y)
@@ -322,7 +316,7 @@ Write-Host "タスクバー: $([Win]::Describe($taskbar)) dpi=$([Win]::GetDpiFor
 Save-Screen '00-before'
 
 Start-Process notepad.exe
-$notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', [NullString]::Value); if ($h -ne [IntPtr]::Zero) { $h } } 20
+$notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', [NullString]::Value); if ($h -ne [IntPtr]::Zero) { $h } } 60
 Start-Sleep -Seconds 2
 function Invoke-Notepad { $r = Get-Rect $notepad; Invoke-Mouse ($r.Right - 100) ($r.Bottom - 100) }
 Invoke-Notepad
@@ -350,15 +344,13 @@ Test-That 'Esc でパネルが閉じる' ([bool](Wait-Until { -not (Get-Panel) }
 Test-That '閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
 
 Write-Host 'タスクバー上での操作'
-Write-Host "  ホイールの送り先: $([Win]::WheelRouting)"
-[Win]::WheelRouting = 2
 $r = Get-Rect (Get-Widget)
 [void][Win]::SetCursorPos($r.Left + 30, $r.Top + 14)
 Start-Sleep -Milliseconds 300
 Invoke-Wheel 2
-Test-That 'ホイールで 1 分ずつ増える' ((Get-Texts (Get-Widget)) -contains '07:00') ((Get-Texts (Get-Widget)) -join ' ')
+Test-That 'ホイールで 1 分ずつ増える' (Wait-Text '07:00') ((Get-Texts (Get-Widget)) -join ' ')
 Invoke-Wheel -2
-Test-That 'ホイールで 1 分ずつ減る' ((Get-Texts (Get-Widget)) -contains '05:00') ((Get-Texts (Get-Widget)) -join ' ')
+Test-That 'ホイールで 1 分ずつ減る' (Wait-Text '05:00') ((Get-Texts (Get-Widget)) -join ' ')
 Invoke-Element (Get-Widget) 'タイマー: 開始'
 Test-That 'タイマーが始まる' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
 Invoke-Element (Get-Widget) 'ストップウォッチ: 開始'
