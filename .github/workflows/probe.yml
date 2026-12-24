@@ -8,8 +8,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [auto3]
+        script: [focus]
         os: [windows-2022, windows-2025]
+        include:
+          - { script: dock, os: windows-2022 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
