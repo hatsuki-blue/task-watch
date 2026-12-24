@@ -39,20 +39,6 @@ jobs:
           path: app
       - run: ./tests/ui-test.ps1 -Exe app/TaskWatch.exe -Output ui-test-results
         shell: pwsh
-      # 一時的: 全画面時のタスクバーの状態とイベントを調べる
-      - if: always()
-        shell: pwsh
-        run: ./tests/probe.ps1 -Exe app/TaskWatch.exe
-      # 一時的: README に載せる画像を撮る
-      - if: always() && matrix.os == 'windows-2025'
-        shell: pwsh
-        run: |
-          ./tests/readme-shots.ps1 -Exe app/TaskWatch.exe
-          foreach ($file in Get-ChildItem ui-test-results/readme-*.png) {
-            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file.FullName))
-            Write-Host "@@FILE $($file.Name)"
-            for ($i = 0; $i -lt $text.Length; $i += 8000) { Write-Host "@@DATA $($text.Substring($i, [Math]::Min(8000, $text.Length - $i)))" }
-          }
       # 一時的: 開発環境から画面を確かめるため、画像をログに出す
       - if: always()
         shell: pwsh
