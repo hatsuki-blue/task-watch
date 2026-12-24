@@ -32,6 +32,10 @@ public static class Probe
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder t, int n);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int s);
+    [DllImport("user32.dll")] static extern bool GetWindowBand(IntPtr h, out int band);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string n);
+    static int Band(IntPtr h) { int b; return h != IntPtr.Zero && GetWindowBand(h, out b) ? b : -1; }
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
 
@@ -65,14 +69,15 @@ public static class Probe
     static void Poll()
     {
         var order = new StringBuilder();
-        widget = form = IntPtr.Zero;
+        form = IntPtr.Zero;
+        widget = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, "Task Watch ウィジェット");
         int n = 0;
         EnumWindows((h, p) =>
         {
             n++;
             if (h == taskbar) { order.Append(" T#" + n); return true; }
             string t = Text(h);
-            if (t == "Task Watch ウィジェット") { widget = h; order.Append(" W#" + n); }
+            if (h == widget) order.Append(" W#" + n);
             else if (t == "probe-form" || (Cls(h) == "Chrome_WidgetWin_1" && IsWindowVisible(h))) { form = h; order.Append(" F#" + n); }
             return true;
         }, IntPtr.Zero);
@@ -81,7 +86,11 @@ public static class Probe
         int te = GetWindowLong(taskbar, -20), we = widget == IntPtr.Zero ? 0 : GetWindowLong(widget, -20);
         string relation = "";
         foreach (var part in order.ToString().Split(' ')) if (part.Length > 0) relation += part.Substring(0, 1);
-        string s = "T:topmost=" + ((te & 8) != 0) + ",visible=" + IsWindowVisible(taskbar) + ",cloaked=" + cloaked + "," + tr
+        // GW_HWNDPREV でたどった順（階層をまたいで並ぶか）も調べる
+        string walk = "?"; int limit = 2000;
+        for (var h = taskbar; h != IntPtr.Zero && limit-- > 0; h = GetWindow(h, 3)) if (h == widget) { walk = "W>T"; break; }
+        if (walk == "?") for (var h = widget; h != IntPtr.Zero && limit-- > 0; h = GetWindow(h, 3)) if (h == taskbar) { walk = "T>W"; break; }
+        string s = "band T=" + Band(taskbar) + " W=" + Band(widget) + " walk=" + walk + " T:topmost=" + ((te & 8) != 0) + ",visible=" + IsWindowVisible(taskbar) + ",cloaked=" + cloaked + "," + tr
             + " W:topmost=" + ((we & 8) != 0) + ",visible=" + IsWindowVisible(widget) + " F:" + fr + " order=" + relation + " quns=" + quns;
         if (s != last) { last = s; Note("STATE " + s); }
     }
@@ -124,11 +133,38 @@ $timer.Start()
 [void]$form.ShowDialog()
 '@
 
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Get-Process TaskWatch, notepad -ErrorAction Ignore | Stop-Process -Force
+function Shot([string] $name) {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($image)
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $image.Save((Join-Path (Resolve-Path ui-test-results).Path "$name.png"))
+}
+[Probe]::Start()
 $app = Start-Process $Exe -PassThru
 Start-Sleep -Seconds 4
-[Probe]::Start()
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
 Start-Sleep -Milliseconds 1500
 Show '通常'
+
+[Probe]::Note('Ctrl+Esc'); [System.Windows.Forms.SendKeys]::SendWait('^{ESC}')
+Start-Sleep -Milliseconds 500; Shot '90-start-0.5s'
+Start-Sleep -Milliseconds 2000; Shot '91-start-2.5s'
+[Probe]::Note('Esc'); [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep -Milliseconds 1500; Shot '92-start-closed'
+Show 'スタートメニューを開いて閉じる'
+
+$app.Kill()
+Start-Sleep -Milliseconds 500
+[Probe]::Note('Ctrl+Esc'); [System.Windows.Forms.SendKeys]::SendWait('^{ESC}')
+Start-Sleep -Milliseconds 1000
+$app = Start-Process $Exe -PassThru
+Start-Sleep -Milliseconds 3500; Shot '93-launched-with-start'
+[Probe]::Note('Esc'); [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep -Milliseconds 1500; Shot '94-launched-start-closed'
+Show 'スタートメニューが開いているときに起動する'
 
 $env:PROBE_START = 'normal'
 $p = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', $form
