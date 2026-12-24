@@ -140,12 +140,19 @@ public partial class WidgetWindow : Window
     {
         if (!_taskbar.IsRaised || Native.IsOwnWindow(Native.GetForegroundWindow())) return false;
         if (mouseMessage == Native.WM_RBUTTONDOWN) return true;
-        if (_timer.IsFinished && TimerCell.IsMouseOver) return false; // 時間切れの通知を止めるだけ
-        for (var element = Mouse.DirectlyOver as DependencyObject; element != null; element = VisualTreeHelper.GetParent(element))
+        bool stopsAlarm = _timer.IsFinished && TimerCell.IsMouseOver;
+        return !stopsAlarm && !IsMouseOverButton();
+    }
+
+    private static bool IsMouseOverButton()
+    {
+        var element = Mouse.DirectlyOver as DependencyObject;
+        while (element != null && element is not ButtonBase)
         {
-            if (element is ButtonBase) return false;
+            // 時間の文字（Run）は Visual ではないので、論理ツリーをたどる
+            element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
         }
-        return true;
+        return element != null;
     }
 
     private void UpdateBounds()
