@@ -23,7 +23,6 @@ jobs:
 
   ui:
     name: 画面の動作確認
-    if: github.event_name == 'workflow_dispatch'
     needs: build
     strategy:
       fail-fast: false
