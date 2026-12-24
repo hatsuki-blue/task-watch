@@ -8,7 +8,7 @@
         ShowInTaskbar="False" Topmost="True"
         FontFamily="{StaticResource UiFont}" FontSize="14" Foreground="{DynamicResource Text}"
         InputMethod.IsInputMethodEnabled="False"
-        Typography.NumeralAlignment="Tabular" UseLayoutRounding="True">
+        Typography.NumeralAlignment="Tabular" Typography.Kerning="False" UseLayoutRounding="True">
 
     <!-- 余白は影の分。タスクバーとの間隔にもなる -->
     <Grid x:Name="Root" Margin="12" Focusable="True" FocusVisualStyle="{x:Null}">

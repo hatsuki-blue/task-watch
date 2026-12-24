@@ -15,6 +15,7 @@ public class AppSettingsTests
             TimerDuration = new TimeSpan(1, 2, 3),
             ShowTimer = false,
             ShowStopwatch = true,
+            SideBySide = true,
             PlaySound = false,
             Anchor = WidgetAnchor.Start,
             Offset = 123.4,
@@ -25,6 +26,7 @@ public class AppSettingsTests
         Assert.Equal(saved.TimerDuration, loaded.TimerDuration);
         Assert.False(loaded.ShowTimer);
         Assert.True(loaded.ShowStopwatch);
+        Assert.True(loaded.SideBySide);
         Assert.False(loaded.PlaySound);
         Assert.Equal(WidgetAnchor.Start, loaded.Anchor);
         Assert.Equal(123.4, loaded.Offset);
@@ -56,6 +58,7 @@ public class AppSettingsTests
         Assert.Equal(TimeSpan.FromMinutes(5), settings.TimerDuration);
         Assert.True(settings.ShowTimer);
         Assert.True(settings.ShowStopwatch);
+        Assert.False(settings.SideBySide);
         Assert.True(settings.PlaySound);
         Assert.Equal(WidgetAnchor.Tray, settings.Anchor);
         Assert.Equal(0, settings.Offset);

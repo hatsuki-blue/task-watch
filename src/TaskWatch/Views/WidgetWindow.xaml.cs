@@ -11,6 +11,17 @@ using TaskWatch.ViewModels;
 
 namespace TaskWatch.Views;
 
+/// <summary>ウィジェットの区画の並べ方。</summary>
+public enum CellLayout
+{
+    /// <summary>横に並べて大きく表示する。</summary>
+    Wide,
+    /// <summary>2 段に重ねて幅を抑える。</summary>
+    Compact,
+    /// <summary>縦置きの細いタスクバー用。時間の下にボタンを置く。</summary>
+    Narrow,
+}
+
 /// <summary>
 /// タスクバーに重ねて表示するウィンドウ。
 /// タスクバーを所有者にすることで、常にタスクバーのすぐ手前に表示される。
@@ -18,9 +29,8 @@ namespace TaskWatch.Views;
 /// </summary>
 public partial class WidgetWindow : Window
 {
-    public static readonly DependencyProperty CellOrientationProperty = DependencyProperty.Register(
-        nameof(CellOrientation), typeof(Orientation), typeof(WidgetWindow),
-        new PropertyMetadata(Orientation.Horizontal));
+    public static readonly DependencyProperty CellLayoutProperty = DependencyProperty.Register(
+        nameof(CellLayout), typeof(CellLayout), typeof(WidgetWindow), new PropertyMetadata(CellLayout.Wide));
 
     private readonly AppSettings _settings;
     private readonly TimerViewModel _timer;
@@ -47,7 +57,7 @@ public partial class WidgetWindow : Window
 
         Cells.SizeChanged += (_, _) => UpdateBounds();
         MouseRightButtonUp += (_, _) => MenuRequested?.Invoke();
-        UpdateVisibleCells();
+        ApplySettings();
     }
 
     /// <summary>時間の部分がクリックされたときに発生する。</summary>
@@ -61,18 +71,18 @@ public partial class WidgetWindow : Window
     /// <summary>このウィンドウを所有しているタスクバー。</summary>
     internal IntPtr TaskbarHandle { get; }
 
-    /// <summary>区画の中身を並べる向き。</summary>
-    public Orientation CellOrientation
+    public CellLayout CellLayout
     {
-        get => (Orientation)GetValue(CellOrientationProperty);
-        set => SetValue(CellOrientationProperty, value);
+        get => (CellLayout)GetValue(CellLayoutProperty);
+        set => SetValue(CellLayoutProperty, value);
     }
 
-    /// <summary>設定に合わせて、タイマーとストップウォッチのどちらを見せるかを切り替える。</summary>
-    internal void UpdateVisibleCells()
+    /// <summary>表示する区画や並べ方の設定を反映する。</summary>
+    internal void ApplySettings()
     {
         TimerCell.Visibility = _settings.ShowTimer ? Visibility.Visible : Visibility.Collapsed;
         StopwatchCell.Visibility = _settings.ShowStopwatch ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBounds();
     }
 
     /// <summary>タスクバーの現在の状態に合わせて、大きさと位置を直す。</summary>
@@ -126,17 +136,33 @@ public partial class WidgetWindow : Window
 
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         bool vertical = _taskbar.IsVertical;
-        double thickness = (vertical ? _taskbar.Bounds.Width : _taskbar.Bounds.Height) / scale;
-        Cells.Orientation = CellOrientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
-        Cells.Width = vertical ? thickness : double.NaN;
-        Cells.Height = vertical ? double.NaN : thickness;
-        Cells.UpdateLayout();
+        ArrangeCells(vertical, (vertical ? _taskbar.Bounds.Width : _taskbar.Bounds.Height) / scale);
 
         int length = (int)Math.Ceiling((vertical ? Cells.ActualHeight : Cells.ActualWidth) * scale);
         if (length <= 0) return;
         MoveTo(TaskbarLayout.PlaceWidget(
             _taskbar.Bounds, _taskbar.Tray, _taskbar.Edge, length,
             _settings.Anchor, (int)Math.Round(_settings.Offset * scale)));
+    }
+
+    /// <summary>タスクバーの向きと太さに合わせて、区画の並べ方を決める。</summary>
+    private void ArrangeCells(bool vertical, double thickness)
+    {
+        const double standardThickness = 40; // Windows 10 の標準。これより細いと 2 段の文字が入らない
+        CellLayout = vertical ? CellLayout.Narrow
+            : _settings.ShowTimer && _settings.ShowStopwatch && !_settings.SideBySide && thickness >= standardThickness
+                ? CellLayout.Compact
+            : CellLayout.Wide;
+
+        Cells.Orientation = CellLayout == CellLayout.Wide ? Orientation.Horizontal : Orientation.Vertical;
+        Cells.Width = vertical ? thickness : double.NaN;
+        Cells.Height = vertical ? double.NaN : thickness;
+        // Windows 11 の太めのタスクバーでは、上下を少し空けて 2 段の間隔を詰める
+        double inset = CellLayout == CellLayout.Compact && thickness > standardThickness ? 2 : 0;
+        TimerCell.Margin = new Thickness(0, inset, 0, 0);
+        TimerCell.Height = StopwatchCell.Height =
+            CellLayout == CellLayout.Compact ? thickness / 2 - inset : double.NaN;
+        Cells.UpdateLayout();
     }
 
     private PixelRect GetBounds() =>

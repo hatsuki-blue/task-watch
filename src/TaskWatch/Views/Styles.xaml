@@ -38,7 +38,6 @@
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Width" Value="28"/>
-        <Setter Property="MinHeight" Value="24"/>
         <!-- 時間やボタンに重ならないよう、説明はタスクバーの外側に出す -->
         <Setter Property="ToolTipService.InitialShowDelay" Value="800"/>
         <Setter Property="ToolTipService.Placement" Value="Top"/>

@@ -39,6 +39,19 @@ jobs:
           path: app
       - run: ./tests/ui-test.ps1 -Exe app/TaskWatch.exe -Output ui-test-results
         shell: pwsh
+      # 一時的: 開発環境から画面を確かめるため、縮小した画像をログに出す
+      - if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($file in Get-ChildItem ui-test-results/*.png) {
+            $image = [System.Drawing.Bitmap]::new($file.FullName)
+            $stream = [System.IO.MemoryStream]::new()
+            $image.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+            $text = [Convert]::ToBase64String($stream.ToArray())
+            Write-Host "@@FILE $($file.Name)"
+            for ($i = 0; $i -lt $text.Length; $i += 8000) { Write-Host "@@DATA $($text.Substring($i, [Math]::Min(8000, $text.Length - $i)))" }
+          }
       - uses: actions/upload-artifact@v7
         if: always()
         with:

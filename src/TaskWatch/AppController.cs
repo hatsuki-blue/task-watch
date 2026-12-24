@@ -1,8 +1,8 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using TaskWatch.Core;
 using TaskWatch.Shell;
@@ -81,8 +81,8 @@ internal sealed class AppController : IDisposable
 
     /// <summary>通知領域のアイコンなどから開いたときに見せるタブ。動いているほうを優先する。</summary>
     private CellViewModel DefaultTab =>
-        _timer.NeedsRefresh || _timer.IsFinished ? _timer
-        : _stopwatch.NeedsRefresh || !_settings.ShowTimer ? _stopwatch
+        _timer.NextChange != null || _timer.IsFinished ? _timer
+        : _stopwatch.IsRunning || !_settings.ShowTimer ? _stopwatch
         : _timer;
 
     private PixelRect GetTarget(TaskbarInfo taskbar, CellViewModel tab) =>
@@ -151,14 +151,18 @@ internal sealed class AppController : IDisposable
         UpdateRefreshTimer();
     }
 
-    /// <summary>表示の更新間隔を決める。何も動いていなければ止めて、CPU を使わないようにする。</summary>
+    /// <summary>次に表示が変わる時刻に更新を予約する。何も動いていなければ予約しない。</summary>
     private void UpdateRefreshTimer()
     {
-        bool needsRefresh = _timer.NeedsRefresh || _stopwatch.NeedsRefresh;
-        int milliseconds = _stopwatch.NeedsRefresh ? (_panel.IsVisible ? 33 : 50) : 100;
-        if (_refreshTimer.Interval.TotalMilliseconds != milliseconds)
-            _refreshTimer.Interval = TimeSpan.FromMilliseconds(milliseconds);
-        if (_refreshTimer.IsEnabled != needsRefresh) _refreshTimer.IsEnabled = needsRefresh;
+        _refreshTimer.Stop();
+        var next = new[] { _timer.NextChange, _stopwatch.NextChange }.Min();
+        if (next is not { } wait) return;
+
+        // パネルは 1/100 秒まで表示するので、なめらかに見える間隔で更新する
+        const int panelInterval = 33, minimumInterval = 10;
+        double milliseconds = _stopwatch.IsRunning && _panel.IsVisible ? panelInterval : wait.TotalMilliseconds;
+        _refreshTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(minimumInterval, Math.Ceiling(milliseconds)));
+        _refreshTimer.Start();
     }
 
     // ---- メニューと設定 ----
@@ -169,12 +173,17 @@ internal sealed class AppController : IDisposable
         AddToggle("タイマーを表示", _settings.ShowTimer, _settings.ShowStopwatch, on =>
         {
             _settings.ShowTimer = on;
-            _widget?.UpdateVisibleCells();
+            _widget?.ApplySettings();
         });
         AddToggle("ストップウォッチを表示", _settings.ShowStopwatch, _settings.ShowTimer, on =>
         {
             _settings.ShowStopwatch = on;
-            _widget?.UpdateVisibleCells();
+            _widget?.ApplySettings();
+        });
+        AddToggle("横に並べて大きく表示", _settings.SideBySide, _settings.ShowTimer && _settings.ShowStopwatch, on =>
+        {
+            _settings.SideBySide = on;
+            _widget?.ApplySettings();
         });
         menu.Items.Add(new Separator());
         AddToggle("時間になったら音を鳴らす", _settings.PlaySound, true, on =>
@@ -198,13 +207,18 @@ internal sealed class AppController : IDisposable
             menu.PlacementTarget = _widget;
             menu.Placement = PlacementMode.MousePoint;
         }
-        _panel.KeepsOpen = true;
-        menu.Closed += (_, _) => _panel.KeepsOpen = false;
-        menu.IsOpen = true;
 
-        // ほかの場所をクリックしたときにメニューが閉じるよう、手前のアプリになっておく
-        if (!_panel.IsActive && PresentationSource.FromVisual(menu) is HwndSource source)
-            Native.SetForegroundWindow(source.Handle);
+        // 手前のアプリになっておかないと、ほかの場所をクリックしてもメニューが閉じず、キーボードでも選べない。
+        // 開いたあとにフォーカスを動かすとメニューが閉じてしまうので、必ず開く前に行う
+        var previousWindow = Native.GetForegroundWindow();
+        if (!_panel.IsActive) Native.SetForegroundWindow(_tray.WindowHandle);
+        _panel.KeepsOpen = true;
+        menu.Closed += (_, _) =>
+        {
+            _panel.KeepsOpen = false;
+            if (Native.GetForegroundWindow() == _tray.WindowHandle) Native.SetForegroundWindow(previousWindow);
+        };
+        menu.IsOpen = true;
 
         void AddToggle(string header, bool isOn, bool isEnabled, Action<bool> apply)
         {

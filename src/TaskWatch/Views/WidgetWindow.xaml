@@ -9,31 +9,16 @@
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False" Focusable="False"
         FontFamily="{StaticResource UiFont}" Foreground="{DynamicResource Text}"
-        TextOptions.TextFormattingMode="Display" Typography.NumeralAlignment="Tabular"
+        TextOptions.TextFormattingMode="Display" Typography.NumeralAlignment="Tabular" Typography.Kerning="False"
         UseLayoutRounding="True">
 
     <Window.Resources>
         <DataTemplate x:Key="Cell" DataType="{x:Type vm:CellViewModel}">
             <Border x:Name="Frame" Margin="1,3" CornerRadius="4" TextElement.Foreground="{DynamicResource Text}">
                 <Grid>
-                    <StackPanel Orientation="{Binding CellOrientation, ElementName=Self}" VerticalAlignment="Center">
-
-                        <!-- 時間の部分。クリックで操作パネルを開き、ドラッグで位置を変える -->
-                        <Border x:Name="TimeArea" Background="Transparent" MinHeight="24" Padding="8,0,4,0"
-                                ToolTip="クリックで詳細、ドラッグで移動" ToolTipService.InitialShowDelay="1200"
-                                ToolTipService.Placement="Top" ToolTipService.VerticalOffset="-10"
-                                MouseLeftButtonDown="OnTimeMouseDown" MouseMove="OnTimeMouseMove"
-                                MouseLeftButtonUp="OnTimeMouseUp" MouseWheel="OnTimeMouseWheel">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                <v:Icon x:Name="CellIcon" Data="{Binding Icon}" Margin="0,1,6,0"/>
-                                <TextBlock x:Name="Time" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
-                                           ><Run Text="{Binding WidgetText, Mode=OneWay}"/><Run
-                                           Text="{Binding WidgetFraction, Mode=OneWay}" FontSize="12"/></TextBlock>
-                            </StackPanel>
-                        </Border>
-
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Button Style="{StaticResource BarButton}" Command="{Binding PrimaryCommand}"
+                    <DockPanel>
+                        <StackPanel x:Name="Buttons" DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button x:Name="Primary" Style="{StaticResource BarButton}" Command="{Binding PrimaryCommand}"
                                     IsEnabled="{Binding CanUsePrimary}" ToolTip="{Binding PrimaryLabel}">
                                 <AutomationProperties.Name>
                                     <MultiBinding StringFormat="{}{0}: {1}">
@@ -43,7 +28,7 @@
                                 </AutomationProperties.Name>
                                 <v:Icon Data="{Binding PrimaryIcon}"/>
                             </Button>
-                            <Button Style="{StaticResource BarButton}" Command="{Binding SecondaryCommand}"
+                            <Button x:Name="Secondary" Style="{StaticResource BarButton}" Command="{Binding SecondaryCommand}"
                                     IsEnabled="{Binding CanUseSecondary}" ToolTip="{Binding SecondaryLabel}">
                                 <AutomationProperties.Name>
                                     <MultiBinding StringFormat="{}{0}: {1}">
@@ -54,7 +39,21 @@
                                 <v:Icon Data="{Binding SecondaryIcon}"/>
                             </Button>
                         </StackPanel>
-                    </StackPanel>
+
+                        <!-- 時間の部分。クリックで操作パネルを開き、ドラッグで位置を変える -->
+                        <Border x:Name="TimeArea" Background="Transparent" Padding="8,0,4,0"
+                                ToolTip="クリックで詳細、ドラッグで移動" ToolTipService.InitialShowDelay="1200"
+                                ToolTipService.Placement="Top" ToolTipService.VerticalOffset="-10"
+                                MouseLeftButtonDown="OnTimeMouseDown" MouseMove="OnTimeMouseMove"
+                                MouseLeftButtonUp="OnTimeMouseUp" MouseWheel="OnTimeMouseWheel">
+                            <StackPanel x:Name="TimeContent" Orientation="Horizontal" VerticalAlignment="Center">
+                                <v:Icon x:Name="CellIcon" Data="{Binding Icon}" Margin="0,1,6,0"/>
+                                <TextBlock x:Name="Time" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           ><Run Text="{Binding WidgetText, Mode=OneWay}"/><Run x:Name="Fraction"
+                                           Text="{Binding WidgetFraction, Mode=OneWay}" FontSize="12"/></TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </DockPanel>
 
                     <!-- 残り時間の割合を示す線 -->
                     <Border Height="2" Margin="6,0" CornerRadius="1" VerticalAlignment="Bottom"
@@ -67,10 +66,24 @@
             </Border>
 
             <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding CellOrientation, ElementName=Self}" Value="Vertical">
-                    <!-- 縦置きのタスクバーは幅が狭いので、アイコンを省いて時間だけにする -->
+                <DataTrigger Binding="{Binding CellLayout, ElementName=Self}" Value="Compact">
+                    <Setter TargetName="Frame" Property="Margin" Value="1"/>
+                    <Setter TargetName="TimeArea" Property="Padding" Value="6,0,4,0"/>
+                    <Setter TargetName="CellIcon" Property="Width" Value="14"/>
+                    <Setter TargetName="CellIcon" Property="Height" Value="14"/>
+                    <Setter TargetName="Time" Property="FontSize" Value="13"/>
+                    <Setter TargetName="Fraction" Property="FontSize" Value="11"/>
+                    <Setter TargetName="Primary" Property="Width" Value="24"/>
+                    <Setter TargetName="Secondary" Property="Width" Value="24"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding CellLayout, ElementName=Self}" Value="Narrow">
+                    <Setter TargetName="Buttons" Property="DockPanel.Dock" Value="Bottom"/>
+                    <Setter TargetName="Primary" Property="Height" Value="24"/>
+                    <Setter TargetName="Secondary" Property="Height" Value="24"/>
+                    <Setter TargetName="TimeArea" Property="Padding" Value="0,3,0,1"/>
+                    <Setter TargetName="TimeContent" Property="HorizontalAlignment" Value="Center"/>
+                    <!-- 幅が足りないので、アイコンを省いて時間だけにする -->
                     <Setter TargetName="CellIcon" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="TimeArea" Property="Padding" Value="0"/>
                     <Setter TargetName="Time" Property="FontSize" Value="13"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsIdle}" Value="True">

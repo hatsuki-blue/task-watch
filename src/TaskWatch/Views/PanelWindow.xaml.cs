@@ -19,6 +19,7 @@ public partial class PanelWindow : Window
 {
     private readonly TimerViewModel _timer;
     private readonly StopwatchViewModel _stopwatch;
+    private IntPtr _previousWindow;
     private int _closedAt;
 
     public PanelWindow(TimerViewModel timer, StopwatchViewModel stopwatch)
@@ -50,7 +51,7 @@ public partial class PanelWindow : Window
     /// <summary>指定したタブが見えていれば閉じ、そうでなければ開く。</summary>
     internal void Toggle(TaskbarInfo taskbar, PixelRect target, CellViewModel tab)
     {
-        if (IsVisible && ActiveTab == tab) Hide();
+        if (IsVisible && ActiveTab == tab) Dismiss();
         else Open(taskbar, target, tab);
     }
 
@@ -58,6 +59,7 @@ public partial class PanelWindow : Window
     internal void Open(TaskbarInfo taskbar, PixelRect target, CellViewModel tab)
     {
         bool wasVisible = IsVisible;
+        if (!wasVisible) _previousWindow = Native.GetForegroundWindow();
         (tab == _timer ? TimerTab : StopwatchTab).IsChecked = true;
 
         var handle = new WindowInteropHelper(this).EnsureHandle();
@@ -100,7 +102,7 @@ public partial class PanelWindow : Window
         switch (e.Key)
         {
             case Key.Escape:
-                Hide();
+                Dismiss();
                 break;
             case Key.Tab when control:
                 (ActiveTab == _timer ? StopwatchTab : TimerTab).IsChecked = true;
@@ -118,6 +120,13 @@ public partial class PanelWindow : Window
                 return;
         }
         e.Handled = true;
+    }
+
+    /// <summary>閉じて、直前まで使っていたアプリに入力を戻す。</summary>
+    private void Dismiss()
+    {
+        Hide();
+        Native.SetForegroundWindow(_previousWindow);
     }
 
     private void PlayOpenAnimation()

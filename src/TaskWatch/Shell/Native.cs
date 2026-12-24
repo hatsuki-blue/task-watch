@@ -61,6 +61,9 @@ internal static class Native
     public static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 
     [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr hwnd);
 

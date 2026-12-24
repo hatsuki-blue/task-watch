@@ -25,6 +25,8 @@ public sealed class TimerViewModel : CellViewModel
     /// <summary>音と点滅で知らせる長さ。気づかれなくても鳴り続けないようにする。</summary>
     private static readonly TimeSpan AlarmLength = TimeSpan.FromMinutes(1);
 
+    private static readonly TimeSpan BlinkInterval = TimeSpan.FromMilliseconds(500);
+
     private readonly CountdownTimer _timer;
     private readonly IClock _clock;
     private readonly IReadOnlyList<QuickButton> _presets;
@@ -95,7 +97,10 @@ public sealed class TimerViewModel : CellViewModel
     /// <summary>音と点滅で知らせている最中か。</summary>
     public bool IsAlarming => IsFinished && _clock.Now - _finishedAt < AlarmLength;
 
-    public override bool NeedsRefresh => _timer.State == CountdownState.Running || IsAlarming;
+    public override TimeSpan? NextChange =>
+        _timer.State == CountdownState.Running ? Remainder(_timer.Remaining, TimeSpan.FromSeconds(1))
+        : IsAlarming ? BlinkInterval - Remainder(_clock.Now - _finishedAt, BlinkInterval)
+        : null;
 
     /// <summary>開始前なら、設定時間を分単位で増減する。</summary>
     public void AddMinutes(int minutes)
@@ -116,7 +121,8 @@ public sealed class TimerViewModel : CellViewModel
         WidgetProgress = state is CountdownState.Running or CountdownState.Paused ? Math.Round(_timer.Progress, 2) : 0;
 
         IsEditable = IsIdle = state == CountdownState.Ready;
-        IsFlashing = IsFinished && (!IsAlarming || (_clock.Now - _finishedAt).Milliseconds < 500);
+        IsFlashing = IsFinished
+            && (!IsAlarming || (_clock.Now - _finishedAt).Ticks / BlinkInterval.Ticks % 2 == 0);
 
         PrimaryIcon = state switch
         {
@@ -156,6 +162,9 @@ public sealed class TimerViewModel : CellViewModel
         _timer.Extend(amount);
         UpdateEndTime();
     }
+
+    private static TimeSpan Remainder(TimeSpan time, TimeSpan unit) =>
+        TimeSpan.FromTicks(time.Ticks % unit.Ticks);
 
     private void UpdateEndTime() => _endTime = DateTime.Now + _timer.Remaining;
 

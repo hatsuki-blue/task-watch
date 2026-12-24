@@ -42,8 +42,11 @@ public abstract class CellViewModel : ObservableObject
     /// <summary>補助のボタン（リセット、ラップ）。</summary>
     public ICommand SecondaryCommand { get; }
 
-    /// <summary>表示を動かし続ける必要があるか。</summary>
-    public abstract bool NeedsRefresh { get; }
+    /// <summary>
+    /// 次に表示が変わるまでの時間。何も動いていなければ null。
+    /// 変わる瞬間にだけ更新することで、CPU をほとんど使わないようにする。
+    /// </summary>
+    public abstract TimeSpan? NextChange { get; }
 
     public string WidgetText { get => _widgetText; protected set => Set(ref _widgetText, value); }
 

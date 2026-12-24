@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Interop;
 
 namespace TaskWatch.Shell;
@@ -20,7 +21,10 @@ internal sealed class TrayIcon : IDisposable
     {
         _tip = tip;
         // TaskbarCreated はトップレベルのウィンドウにしか届かないので、メッセージ専用ではなく見えないウィンドウを使う
-        _window = new HwndSource(new HwndSourceParameters("TaskWatch.Tray") { WindowStyle = WS_POPUP });
+        _window = new HwndSource(new HwndSourceParameters("TaskWatch.Tray") { WindowStyle = WS_POPUP })
+        {
+            RootVisual = new FrameworkElement(),
+        };
         _window.AddHook(WndProc);
         Add();
     }
@@ -28,6 +32,9 @@ internal sealed class TrayIcon : IDisposable
     public event Action? Clicked;
     public event Action? MenuRequested;
     public event Action? NotificationClicked;
+
+    /// <summary>アイコンに紐付いた見えないウィンドウ。メニューを開く間のフォーカスの置き場所にも使う。</summary>
+    public IntPtr WindowHandle => _window.Handle;
 
     /// <summary>デスクトップ通知を出す。音はアプリ側で鳴らすので、通知音は付けない。</summary>
     public void Notify(string title, string text)

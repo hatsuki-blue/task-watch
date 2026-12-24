@@ -19,6 +19,10 @@ public sealed class AppSettings
     public TimeSpan TimerDuration { get; set; } = TimeSpan.FromMinutes(5);
     public bool ShowTimer { get; set; } = true;
     public bool ShowStopwatch { get; set; } = true;
+
+    /// <summary>タイマーとストップウォッチを 2 段に重ねず、横に並べて大きく表示するか。</summary>
+    public bool SideBySide { get; set; }
+
     public bool PlaySound { get; set; } = true;
     public WidgetAnchor Anchor { get; set; } = WidgetAnchor.Tray;
 
@@ -46,6 +50,9 @@ public sealed class AppSettings
                     break;
                 case nameof(ShowStopwatch):
                     if (bool.TryParse(value, out bool showStopwatch)) settings.ShowStopwatch = showStopwatch;
+                    break;
+                case nameof(SideBySide):
+                    if (bool.TryParse(value, out bool sideBySide)) settings.SideBySide = sideBySide;
                     break;
                 case nameof(PlaySound):
                     if (bool.TryParse(value, out bool playSound)) settings.PlaySound = playSound;
@@ -75,6 +82,7 @@ public sealed class AppSettings
         Add(nameof(TimerDuration), (int)TimerDuration.TotalSeconds);
         Add(nameof(ShowTimer), ShowTimer);
         Add(nameof(ShowStopwatch), ShowStopwatch);
+        Add(nameof(SideBySide), SideBySide);
         Add(nameof(PlaySound), PlaySound);
         Add(nameof(Anchor), Anchor);
         Add(nameof(Offset), Math.Round(Offset, 1));

@@ -106,7 +106,10 @@ function Save-Screen([string] $name) {
 
 function Test-That([string] $what, [bool] $ok, [string] $detail = '') {
     Write-Host "$(if ($ok) { '  OK  ' } else { '  NG  ' }) $what $detail"
-    if (-not $ok) { $failures.Add($what) }
+    if (-not $ok) {
+        $failures.Add($what)
+        if ($script:app -and $script:app.HasExited) { throw "アプリが終了しています (exit=$($script:app.ExitCode))" }
+    }
 }
 
 function Wait-Until([scriptblock] $condition, [double] $seconds = 10) {
@@ -119,8 +122,9 @@ function Wait-Until([scriptblock] $condition, [double] $seconds = 10) {
     return $null
 }
 
-function Get-Rect([IntPtr] $hwnd) {
+function Get-Rect($hwnd) {
     $rect = [Win+RECT]::new()
+    if (-not $hwnd) { return $rect }
     [void][Win]::GetWindowRect($hwnd, [ref] $rect)
     $rect
 }
@@ -144,14 +148,16 @@ function Get-Widget { Get-AppWindow 'Task Watch ウィジェット' }
 function Get-Panel { Get-AppWindow 'Task Watch' }
 
 # 画面の部品を名前で探す
-function Find-Element([IntPtr] $window, [string] $name) {
+function Find-Element($window, [string] $name) {
+    if (-not $window) { return $null }
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $name)
     $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
 }
 
-function Get-Texts([IntPtr] $window) {
+function Get-Texts($window) {
+    if (-not $window) { return }
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $condition = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
@@ -171,7 +177,7 @@ function Invoke-Mouse([int] $x, [int] $y, [string] $button = 'Left') {
     Start-Sleep -Milliseconds 250
 }
 
-function Invoke-Element([IntPtr] $window, [string] $name, [string] $button = 'Left') {
+function Invoke-Element($window, [string] $name, [string] $button = 'Left') {
     $element = Wait-Until { Find-Element $window $name } 3
     if (-not $element) { Test-That "「$name」が見つかる" $false; return }
     $r = $element.Current.BoundingRectangle
@@ -180,13 +186,27 @@ function Invoke-Element([IntPtr] $window, [string] $name, [string] $button = 'Le
 
 # ウィジェットの時間の部分（ボタンの左側）を押す
 function Invoke-Time([string] $button) {
-    $r = (Find-Element (Get-Widget) $button).Current.BoundingRectangle
+    $element = Wait-Until { Find-Element (Get-Widget) $button } 3
+    if (-not $element) { Test-That "「$button」が見つかる" $false; return }
+    $r = $element.Current.BoundingRectangle
     Invoke-Mouse ([int]($r.X - $r.Width)) ([int]($r.Y + $r.Height / 2))
 }
 
 function Send-Keys([string] $keys) {
     [System.Windows.Forms.SendKeys]::SendWait($keys)
     Start-Sleep -Milliseconds 300
+}
+
+# 右クリックのメニューを開き、そのウィンドウを返す
+function Open-Menu {
+    $before = [Win]::TopLevel($script:app.Id)
+    $r = Get-Rect (Get-Widget)
+    Invoke-Mouse ($r.Left + 12) ([int](($r.Top + $r.Bottom) / 2)) 'Right'
+    Wait-Until {
+        foreach ($hwnd in [Win]::TopLevel($script:app.Id)) {
+            if ($hwnd -notin $before -and [Win]::IsWindowVisible($hwnd) -and (Find-Element $hwnd 'Task Watch を終了')) { return $hwnd }
+        }
+    } 3
 }
 
 function Get-Taskbar { [Win]::FindWindow('Shell_TrayWnd', $null) }
@@ -198,6 +218,15 @@ function Test-WidgetOnTop {
     [Win]::ProcessAt([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) -eq $script:app.Id
 }
 
+# 想定外のエラーで止まっても、手がかりを残す
+trap {
+    Write-Host "中断: $_ (行 $($_.InvocationInfo.ScriptLineNumber))"
+    Save-Screen '99-aborted'
+    $log = Join-Path $settingsFolder 'error.log'
+    if (Test-Path $log) { Get-Content $log }
+    exit 1
+}
+
 # ---- 確認 ----
 
 Write-Host "Windows: $([Environment]::OSVersion.VersionString) / $((Get-CimInstance Win32_OperatingSystem).Caption)"
@@ -206,6 +235,12 @@ $taskbar = Wait-Until { $h = Get-Taskbar; if ($h -ne [IntPtr]::Zero) { $h } } 30
 Write-Host "タスクバー: $([Win]::Describe($taskbar)) dpi=$([Win]::GetDpiForWindow($taskbar))"
 [Win]::Children($taskbar) | ForEach-Object { Write-Host "    $([Win]::Describe($_))" }
 Save-Screen '00-before'
+
+Start-Process notepad.exe
+Start-Sleep -Seconds 3
+Save-Screen '00-before-start'
+$foreground = [Win]::GetForegroundWindow()
+Write-Host "作業中のアプリ: $([Win]::Describe($foreground))"
 
 Write-Host '初回の起動'
 Remove-Item -Recurse -Force $settingsFolder -ErrorAction Ignore
@@ -222,9 +257,9 @@ Test-That '初回はパネルが開く' ([bool](Get-Panel))
 Save-Screen '01-first-run'
 Send-Keys '{ESC}'
 Test-That 'Esc でパネルが閉じる' (-not (Get-Panel))
+Test-That '閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
 
 Write-Host 'タスクバー上での操作'
-$foreground = [Win]::GetForegroundWindow()
 Invoke-Element (Get-Widget) 'タイマー: 開始'
 Test-That 'タイマーが始まる' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
 Invoke-Element (Get-Widget) 'ストップウォッチ: 開始'
@@ -261,28 +296,41 @@ Test-That 'キーボードで時間を入れて始められる' ($texts -match '
 Send-Keys '{ESC}'
 
 Write-Host 'メニュー'
-$r = Get-Rect (Get-Widget)
-Invoke-Mouse ($r.Left + 20) ([int](($r.Top + $r.Bottom) / 2)) 'Right'
-Start-Sleep -Milliseconds 300
+$menu = Open-Menu
+Test-That '右クリックでメニューが開く' ([bool]$menu)
 Save-Screen '07-menu'
-$menus = [Win]::TopLevel($app.Id).Count
 Invoke-Mouse 200 200
-Start-Sleep -Milliseconds 300
-Test-That 'ほかの場所を押すとメニューが閉じる' ([Win]::TopLevel($app.Id).Count -lt $menus)
+Test-That 'ほかの場所を押すとメニューが閉じる' (-not [Win]::IsWindowVisible($menu) -and [bool](Get-Widget))
+$menu = Open-Menu
+Test-That 'もう一度開ける' ([bool]$menu)
+Send-Keys '{ESC}'
+Test-That 'Esc でメニューが閉じる' (-not [Win]::IsWindowVisible($menu))
+Test-That 'メニューを閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
+[void](Open-Menu)
+Send-Keys '{DOWN}{DOWN}{DOWN}{ENTER}'
+Save-Screen '08-side-by-side'
+$wide = Get-Rect (Get-Widget)
+Test-That 'キーボードで選べる（横並び）' ((Get-Content $settingsPath) -contains 'SideBySide=True') "幅 $($wide.Right - $wide.Left)"
+[void](Open-Menu)
+Send-Keys '{DOWN}{DOWN}{DOWN}{ENTER}'
 
 Write-Host 'タスクバーとの重なり'
-Invoke-Mouse ([int](($bar.Left + $r.Left) / 2)) ($bar.Bottom - 4)
+$r = Get-Rect (Get-Widget)
+Invoke-Mouse ($r.Left - 6) ($bar.Bottom - 4)
+Start-Sleep -Milliseconds 500
+Save-Screen '09-taskbar-clicked'
 Test-That 'タスクバーを押しても隠れない' (Test-WidgetOnTop)
 Send-Keys '^{ESC}'
 Start-Sleep -Milliseconds 1500
-Save-Screen '08-start-menu'
+Save-Screen '10-start-menu'
 Test-That 'スタートメニューを開いても隠れない' (Test-WidgetOnTop)
 Send-Keys '{ESC}'
+Start-Sleep -Milliseconds 800
 
 Write-Host 'ドラッグ'
 $before = Get-Rect (Get-Widget)
 $x = $before.Left + 40
-$y = [int](($before.Top + $before.Bottom) / 2)
+$y = $before.Top + 14
 [void][Win]::SetCursorPos($x, $y)
 [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
 foreach ($step in 1..5) { Start-Sleep -Milliseconds 40; [void][Win]::SetCursorPos($x - 40 * $step, $y) }
@@ -291,19 +339,24 @@ Start-Sleep -Milliseconds 100
 Start-Sleep -Milliseconds 1300
 $after = Get-Rect (Get-Widget)
 Test-That 'ドラッグした分だけ動く' ($after.Left -eq $before.Left - 200) "$($before.Left) → $($after.Left)"
-Save-Screen '09-dragged'
+Save-Screen '11-dragged'
 
 Write-Host '全画面のアプリ'
+$fullscreen = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', @'
+Add-Type -AssemblyName System.Windows.Forms
 $form = [System.Windows.Forms.Form]::new()
 $form.FormBorderStyle = 'None'
+$form.StartPosition = 'Manual'
 $form.BackColor = 'DarkSlateGray'
 $form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$form.Show()
-$form.Activate()
-foreach ($i in 1..20) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
-Save-Screen '10-fullscreen'
-Test-That '全画面のアプリの上には出ない' (-not (Test-WidgetOnTop))
-$form.Close()
+[void]$form.ShowDialog()
+'@
+$covered = Wait-Until { [Win]::ProcessAt(300, 300) -eq $fullscreen.Id } 15
+Invoke-Mouse 300 300
+Start-Sleep -Milliseconds 1500
+Save-Screen '12-fullscreen'
+Test-That '全画面のアプリの上には出ない' ($covered -and -not (Test-WidgetOnTop))
+$fullscreen.Kill()
 Start-Sleep -Milliseconds 1500
 Test-That '全画面をやめると戻る' (Test-WidgetOnTop)
 
@@ -318,18 +371,19 @@ $ignored = [IntPtr]::Zero
 Start-Sleep -Milliseconds 2500
 Invoke-Time 'タイマー: 一時停止'
 Start-Sleep -Milliseconds 400
-Save-Screen '11-other-theme'
+Save-Screen '13-other-theme'
 Send-Keys '{ESC}'
 
 Write-Host '自動的に隠す'
 [Win]::SetAutoHide($taskbar, $true)
 Invoke-Mouse 200 200
 Start-Sleep -Milliseconds 2500
-Save-Screen '12-auto-hidden'
+Save-Screen '14-auto-hidden'
 Test-That 'タスクバーと一緒に隠れる' (-not (Get-Widget)) $(if (Get-Widget) { [Win]::Describe((Get-Widget)) })
 [void][Win]::SetCursorPos([int]($bar.Right / 2), $bar.Bottom - 1)
+[Win]::mouse_event(1, 1, 5, 0, [IntPtr]::Zero) # 実際の移動として伝わるようにする
 Start-Sleep -Milliseconds 1500
-Save-Screen '13-auto-shown'
+Save-Screen '15-auto-shown'
 $bar2 = Get-Rect $taskbar
 $r = if (Get-Widget) { Get-Rect (Get-Widget) }
 Test-That 'タスクバーと一緒に出てくる' ($r -and $r.Top -eq $bar2.Top) "$($r.Top) / $($bar2.Top)"
@@ -343,7 +397,7 @@ $newTaskbar = Wait-Until { $h = Get-Taskbar; if ($h -ne [IntPtr]::Zero -and $h -
 if (-not $newTaskbar) { Start-Process explorer.exe; $newTaskbar = Wait-Until { $h = Get-Taskbar; if ($h -ne [IntPtr]::Zero) { $h } } 20 }
 [void](Wait-Until { Test-WidgetOnTop } 10)
 Start-Sleep -Milliseconds 1500
-Save-Screen '14-explorer-restarted'
+Save-Screen '16-explorer-restarted'
 Test-That '再起動後のタスクバーにも表示される' (Test-WidgetOnTop)
 Test-That 'タイマーは動き続けている' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
 $taskbar = $newTaskbar
@@ -374,15 +428,12 @@ Write-Host ("  待機中の CPU 時間: {0:0} ms / 5 秒" -f ($app.TotalProcesso
 Invoke-Element (Get-Widget) 'タイマー: 開始'
 $stop = Wait-Until { Find-Element (Get-Widget) 'タイマー: 停止' } 5
 Test-That '時間切れになる' ([bool]$stop)
-foreach ($i in 1..4) { Save-Screen "15-finished-$i"; Start-Sleep -Milliseconds 300 }
+foreach ($i in 1..4) { Save-Screen "17-finished-$i"; Start-Sleep -Milliseconds 300 }
 Invoke-Time 'タイマー: 停止'
 Test-That '点滅中に時間を押すと止まる' ([bool](Find-Element (Get-Widget) 'タイマー: 開始'))
 
 Write-Host '終了'
-$r = Get-Rect (Get-Widget)
-Invoke-Mouse ($r.Left + 20) ([int](($r.Top + $r.Bottom) / 2)) 'Right'
-Start-Sleep -Milliseconds 300
-Send-Keys '{UP}{ENTER}'
+Invoke-Element (Open-Menu) 'Task Watch を終了'
 Test-That 'メニューから終了できる' ($app.WaitForExit(5000))
 Test-That '正常に終了する' ($app.HasExited -and $app.ExitCode -eq 0) "exit=$($app.ExitCode)"
 Test-That 'エラーが記録されていない' (-not (Test-Path (Join-Path $settingsFolder 'error.log')))

@@ -29,6 +29,8 @@ public sealed class StopwatchViewModel : CellViewModel
     /// <summary>ラップを記録したとき、タスクバーにラップタイムを見せておく長さ。</summary>
     private static readonly TimeSpan LapDisplayLength = TimeSpan.FromSeconds(2);
 
+    private const long TenthOfSecond = TimeSpan.TicksPerSecond / 10;
+
     private readonly LapStopwatch _stopwatch;
     private readonly IClock _clock;
     private Lap? _shownLap;
@@ -53,7 +55,9 @@ public sealed class StopwatchViewModel : CellViewModel
 
     public bool IsRunning => _stopwatch.IsRunning;
 
-    public override bool NeedsRefresh => _stopwatch.IsRunning;
+    public override TimeSpan? NextChange => IsRunning
+        ? TimeSpan.FromTicks(TenthOfSecond - _stopwatch.Elapsed.Ticks % TenthOfSecond)
+        : null;
 
     /// <summary>ラップの一覧を、表計算ソフトに貼り付けられるタブ区切りの文字列にする。</summary>
     public string LapsAsText()
