@@ -18,7 +18,7 @@ public static class U {
 }
 '@
 [void][U]::SetProcessDpiAwarenessContext([IntPtr]-4)
-function Widget { [U]::FindWindow($null, 'Task Watch ウィジェット') }
+function Widget { [U]::FindWindow([NullString]::Value, 'Task Watch ウィジェット') }
 function Press([string] $name) {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle((Widget))
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $name)
@@ -31,7 +31,7 @@ function Click([int] $x, [int] $y) {
     Start-Sleep -Milliseconds 100; [void][U]::SetCursorPos(300, 300)
 }
 function Shot([string] $name) {
-    $p = [U]::Rect([U]::FindWindow($null, 'Task Watch')); $t = [U]::Rect([U]::FindWindow('Shell_TrayWnd', $null))
+    $p = [U]::Rect([U]::FindWindow([NullString]::Value, 'Task Watch')); $t = [U]::Rect([U]::FindWindow('Shell_TrayWnd', [NullString]::Value))
     $left = $p.L - 60; $width = $p.R + 60 - $left; $top = $p.T - 30
     $image = [System.Drawing.Bitmap]::new($width, $t.B - $top)
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($left, $top, 0, 0, $image.Size)
