@@ -22,8 +22,10 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient,
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 public static class Win
 {
@@ -135,6 +137,24 @@ public static class Win
         var data = new APPBARDATA { Window = taskbar, Param = (IntPtr)(on ? 1 : 2) };
         data.Size = Marshal.SizeOf(data);
         SHAppBarMessage(10, ref data);
+    }
+
+    // スクリプトが終わるまで見張って、開いたらすぐに閉じる
+    public static void KeepClosed(string processName)
+    {
+        var thread = new Thread(() =>
+        {
+            for (; ; Thread.Sleep(200))
+            {
+                foreach (Process process in Process.GetProcessesByName(processName))
+                {
+                    try { process.Kill(); }
+                    catch (Exception) { } // 先に自分で終わっていた
+                }
+            }
+        });
+        thread.IsBackground = true;
+        thread.Start();
     }
 }
 '@
@@ -345,7 +365,7 @@ function Test-WidgetFollowsTaskbar {
         ($r.Bottom - $r.Top -eq $bar.Bottom - $bar.Top -or $r.Right - $r.Left -eq $bar.Right - $bar.Left)
 }
 
-# 初めてサインインした直後に出る案内（プライバシー設定、Edge や WSL の準備など）が、操作の邪魔をしないようにする
+# 初めてサインインした直後に出る案内（プライバシー設定、Edge の準備など）が、操作の邪魔をしないようにする
 function Stop-FirstRunScreen {
     $policies = 'HKLM:\SOFTWARE\Policies\Microsoft'
     foreach ($policy in @('Windows\OOBE', 'DisablePrivacyExperience'), @('Edge', 'HideFirstRunExperience')) {
@@ -353,7 +373,7 @@ function Stop-FirstRunScreen {
         if (-not (Test-Path $key)) { [void](New-Item $key -Force) }
         Set-ItemProperty $key $policy[1] 1 -Type DWord
     }
-    Get-Process WWAHost, msedge, wsl -ErrorAction Ignore | Stop-Process -Force
+    Get-Process WWAHost, msedge -ErrorAction Ignore | Stop-Process -Force
     Start-Sleep -Seconds 3
     $front = Get-Process -Id ([Win]::ProcessOf([Win]::GetForegroundWindow())) -ErrorAction Ignore
     if ($front.ProcessName -in 'SearchHost', 'StartMenuExperienceHost') { Send-Keys '{ESC}' }
@@ -371,6 +391,7 @@ trap {
 # ---- 確認 ----
 
 Write-Host "Windows: $([Environment]::OSVersion.VersionString) / $((Get-CimInstance Win32_OperatingSystem).Caption)"
+[Win]::KeepClosed('wsl') # WSL の準備の案内は、テストの途中で開いてフォーカスを奪うことがある
 Stop-FirstRunScreen
 Write-Host "解像度の変更: $([Win]::SetResolution(1920, 1080))"
 Start-Sleep -Seconds 3
@@ -588,12 +609,19 @@ Invoke-Element (Get-Widget) 'タイマー: 再開'
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 if (Test-Path $edge) {
     Start-Process $edge -ArgumentList '--no-first-run', '--new-window', 'about:blank'
-    Start-Sleep -Seconds 6
+    function Test-EdgeInFront {
+        (Get-Process -Id ([Win]::ProcessOf([Win]::GetForegroundWindow())) -ErrorAction Ignore).ProcessName -eq 'msedge'
+    }
+    [void](Wait-Until { Test-EdgeInFront } 20)
+    Start-Sleep -Seconds 4
     foreach ($what in '隠れる', '戻る') {
+        $inFront = Wait-Until { Test-EdgeInFront } 5
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         [System.Windows.Forms.SendKeys]::SendWait('{F11}')
         $done = Wait-Until { (Test-WidgetOnTop) -eq ($what -eq '戻る') } 3
-        Test-That "ブラウザーの F11 ですぐに$what" ($done -and $watch.ElapsedMilliseconds -lt 700) "$($watch.ElapsedMilliseconds) ms"
+        $detail = "$($watch.ElapsedMilliseconds) ms"
+        if (-not $inFront) { $detail += "、ブラウザーが手前にない: $([Win]::Describe([Win]::GetForegroundWindow()))" }
+        Test-That "ブラウザーの F11 ですぐに$what" ($inFront -and $done -and $watch.ElapsedMilliseconds -lt 700) $detail
         Start-Sleep -Seconds 2
     }
     Save-Screen '12-browser'
