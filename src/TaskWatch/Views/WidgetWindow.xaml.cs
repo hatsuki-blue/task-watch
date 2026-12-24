@@ -242,14 +242,15 @@ public partial class WidgetWindow : Window
         var element = (FrameworkElement)sender;
         if (!element.IsMouseCaptured) return;
         Drag(); // 素早く動かすと移動の通知が間引かれるので、最後に離した位置に合わせる
+        bool isClick = !_isDragging;
         element.ReleaseMouseCapture();
+        if (isClick) CellClicked?.Invoke((CellViewModel)element.DataContext);
+    }
 
-        if (!_isDragging)
-        {
-            CellClicked?.Invoke((CellViewModel)element.DataContext);
-            return;
-        }
-
+    /// <summary>ドラッグを終える。ボタンを離したときのほか、画面のロックなどで中断されたときにも呼ばれる。</summary>
+    private void OnTimeLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!_isDragging) return;
         _isDragging = false;
         var (anchor, offset) = TaskbarLayout.ToAnchor(_taskbar.Bounds, _taskbar.Tray, _taskbar.Edge, GetBounds());
         _settings.Anchor = anchor;

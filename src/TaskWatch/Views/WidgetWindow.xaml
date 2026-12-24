@@ -47,7 +47,8 @@
                                 ToolTip="クリックで詳細、ドラッグで移動" ToolTipOpening="OnToolTipOpening"
                                 ToolTipService.InitialShowDelay="1200"
                                 MouseLeftButtonDown="OnTimeMouseDown" MouseMove="OnTimeMouseMove"
-                                MouseLeftButtonUp="OnTimeMouseUp" MouseWheel="OnTimeMouseWheel">
+                                MouseLeftButtonUp="OnTimeMouseUp" LostMouseCapture="OnTimeLostMouseCapture"
+                                MouseWheel="OnTimeMouseWheel">
                             <StackPanel x:Name="TimeContent" Orientation="Horizontal" VerticalAlignment="Center">
                                 <v:Icon x:Name="CellIcon" Data="{Binding Icon}" Margin="0,1,6,0"/>
                                 <TextBlock x:Name="Time" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
