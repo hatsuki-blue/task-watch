@@ -8,25 +8,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: focus-2022, os: windows-2022, script: focus, options: '' }
-          - { name: focus-2025, os: windows-2025, script: focus, options: '' }
-          - { name: s1-same, os: windows-2022, script: stuck, options: '' }
-          - { name: s2-noapp, os: windows-2022, script: stuck, options: '-App 0' }
-          - { name: s3-nohide, os: windows-2022, script: stuck, options: '-AutoHide 0' }
-          - { name: s4-noapp-nohide, os: windows-2022, script: stuck, options: '-App 0 -AutoHide 0' }
-          - { name: s5-bottom, os: windows-2022, script: stuck, options: "-Edges '3,3,3'" }
-          - { name: s6-away, os: windows-2022, script: stuck, options: '-Away 1' }
-          - { name: s7-nostart, os: windows-2022, script: stuck, options: '-Start 0' }
-          - { name: s8-noapp-bottom, os: windows-2022, script: stuck, options: "-App 0 -Edges '3,3,3'" }
-    name: probe (${{ matrix.name }})
+        mode: [1, 2, 3, 4, 5, 6, 7]
+        os: [windows-2022, windows-2025]
+    name: probe (m${{ matrix.mode }}-${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
       - run: dotnet build src/TaskWatch -c Release
-      - run: ./tests/probe-${{ matrix.script }}.ps1 -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe -Output out ${{ matrix.options }}
+      - run: ./tests/probe-focus.ps1 -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe -Output out
         shell: pwsh
+        env:
+          TW_MODE: ${{ matrix.mode }}
       - if: always()
         shell: pwsh
         run: |

@@ -70,6 +70,7 @@ public partial class PanelWindow : Window
         (tab == _timer ? TimerTab : StopwatchTab).IsChecked = true;
         Place(taskbar, target);
         Show();
+        Experiment.BeforeActivate(new WindowInteropHelper(this).Handle);
         Activate();
         UpdateLayout();
         if (tab == _timer && _timer.IsEditable) Editor.FocusMinutes();

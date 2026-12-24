@@ -497,16 +497,8 @@ Send-Keys '3{TAB}2'; Send-Keys '{ENTER}'; Start-Sleep -Milliseconds 500; State '
 Esc; State 'Esc'
 Start-Sleep -Seconds 2; State 'Esc 3秒'
 
-Section 'A2 スタートメニュー → 時間を押す → もう一度押す'
-Start-Menu2; Click-Time; Start-Sleep -Milliseconds 700; State '1回目'
-Click-Time; Start-Sleep -Milliseconds 700; State '2回目'
-Invoke-Notepad
-
-Section 'A3 スタートメニュー → 時間を押す → メモ帳を押す'
-Start-Menu2; Click-Time; Start-Sleep -Milliseconds 700; State '時間を押して'
-Invoke-Notepad; Start-Sleep -Milliseconds 700; State 'メモ帳を押して'
-
 Section 'A4 スタートメニュー → 右クリック → Esc'
+Invoke-Notepad
 Start-Menu2; Invoke-Mouse ($home0.Left + 12) ([int](($home0.Top + $home0.Bottom) / 2)) 'Right'
 Start-Sleep -Milliseconds 1200; State '右クリックして'
 Save-Screen '21-state'
@@ -536,34 +528,7 @@ Click-Time; Start-Sleep -Milliseconds 1200; State '時間を押して'
 Save-Screen '22-state'
 Esc; State 'Esc'; Start-Sleep -Seconds 2; State 'Esc 3秒'
 Save-Screen '23-state'
-Section 'B2 全画面 → スタートメニュー → 右クリック → Esc'
-Invoke-Mouse 300 300; Start-Sleep -Milliseconds 700
-Start-Menu2; Invoke-Mouse ($home0.Left + 12) ([int](($home0.Top + $home0.Bottom) / 2)) 'Right'
-Start-Sleep -Milliseconds 1200; State '右クリックして'
-Save-Screen '24-state'
-Esc; State 'Esc'; Start-Sleep -Seconds 2; State 'Esc 3秒'
-Section 'B3 全画面 → 時間切れ → スタートメニュー → 時間を押して止める → Esc'
-Invoke-Mouse 300 300; Start-Sleep -Milliseconds 700
-Start-Menu2; Click-Time; Start-Sleep -Milliseconds 700; State '時間を押して'
-Invoke-Element (Get-Panel) 'リセット'; Start-Sleep -Milliseconds 400; State 'リセットして'
-Send-Keys '{ESC}'; Start-Menu2; Click-Time; Start-Sleep -Milliseconds 700
-Send-Keys '0{TAB}2'; Send-Keys '{ENTER}'; Start-Sleep -Milliseconds 300; State '00:02 と打って Enter'
-Esc; Start-Sleep -Seconds 3; State '時間切れ'
-Start-Menu2; State '開いて'
-Save-Screen '25-state'
-Click-Time; Start-Sleep -Milliseconds 700; State '時間を押して'
-Esc; State 'Esc'
-$fullscreen.Kill(); Start-Sleep -Milliseconds 1500; State '全画面をやめて'
-
-[Win]::SetAutoHide($taskbar, $true); Start-Sleep -Milliseconds 1500
-Section 'C 自動的に隠す、スタートメニューを閉じてもマウスがタスクバーの上 → 時間を押す → もう一度押す'
-Invoke-Notepad; Show-Bar; Start-Menu2; Send-Keys '{ESC}'; Start-Sleep -Milliseconds 1000; State '開いて閉じて'
-Click-Time; Start-Sleep -Milliseconds 700; State '1回目'
-Click-Time; Start-Sleep -Milliseconds 700; State '2回目'
-Click-Time; Start-Sleep -Milliseconds 700; State '3回目'
-Esc; State 'Esc'
-Invoke-Notepad; Start-Sleep -Milliseconds 700; State 'メモ帳を押して'
-[Win]::SetAutoHide($taskbar, $false); Start-Sleep -Milliseconds 1500; State 'オフに戻して'
+$fullscreen.Kill()
 $log = Join-Path $settingsFolder 'error.log'
 Write-Host "@@P エラーの記録: $(if (Test-Path $log) { Get-Content $log -Raw } else { 'なし' })"
 Stop-App

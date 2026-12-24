@@ -93,6 +93,7 @@ public partial class WidgetWindow : Window
         // 隠している間に重なり順の階層が変わるとタスクバーに置いていかれるので、ウィンドウは表示したまま透明にする
         Opacity = taskbar.IsHidden ? 0 : 1;
         StayInFrontOfTaskbar();
+        if (Experiment.Mode is 1 or 2 or 3) Experiment.SetNoActivate(_handle, !taskbar.IsRaised || Experiment.Mode != 2);
     }
 
     /// <summary>画面上での区画の位置を調べる。その区画が表示されていなければウィジェット全体の位置を返す。</summary>
@@ -128,7 +129,10 @@ public partial class WidgetWindow : Window
         if (message != Native.WM_MOUSEACTIVATE) return IntPtr.Zero;
         handled = true;
         int mouseMessage = (int)((long)lParam >> 16) & 0xFFFF;
-        return (IntPtr)(TakesFocus(mouseMessage) ? Native.MA_ACTIVATE : Native.MA_NOACTIVATE);
+        if (!TakesFocus(mouseMessage)) return (IntPtr)Native.MA_NOACTIVATE;
+        if (Experiment.Mode is 1 or 3) Experiment.SetNoActivate(_handle, false);
+        if (Experiment.Mode is 3) Native.SetForegroundWindow(_handle);
+        return (IntPtr)(Experiment.Mode is 1 or 2 ? Native.MA_ACTIVATE : Native.MA_NOACTIVATE);
     }
 
     /// <summary>
