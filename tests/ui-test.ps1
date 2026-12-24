@@ -53,6 +53,8 @@ public static class Win
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, IntPtr extra);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] public static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder text, int max);
@@ -97,6 +99,22 @@ public static class Win
 
     // 重なり順の階層。スタートメニューを開いている間は、タスクバーが通常より手前の階層に移される
     public static int Band(IntPtr hwnd) { int band; return GetWindowBand(hwnd, out band) ? band : -1; }
+
+    // ほかの仮想デスクトップにあるなどの理由で、画面に出ないようにされているか
+    public static bool IsCloaked(IntPtr hwnd)
+    {
+        int value;
+        return DwmGetWindowAttribute(hwnd, 14, out value, 4) == 0 && value != 0;
+    }
+
+    // Windows キーと組み合わせて押す。SendKeys では Windows キーを送れない
+    public static void PressWithWindowsKey(byte[] keys)
+    {
+        keybd_event(0x5B, 0, 1, IntPtr.Zero);
+        foreach (byte key in keys) keybd_event(key, 0, 0, IntPtr.Zero);
+        foreach (byte key in keys) keybd_event(key, 0, 2, IntPtr.Zero);
+        keybd_event(0x5B, 0, 3, IntPtr.Zero);
+    }
 
     public static bool SetResolution(int width, int height)
     {
@@ -235,6 +253,25 @@ function Invoke-Time([string] $button) {
     else { Invoke-Mouse ([int]($r.X + $r.Width)) ([int]($r.Y - $r.Height / 2)) }
 }
 
+# ウィジェットを横にドラッグし、動いた距離を返す。画面のロックなどで途中で中断された場合も再現できる
+function Invoke-Drag([int] $distance, [switch] $Interrupt) {
+    $r = Get-Rect (Get-Widget)
+    $x = $r.Left + 40
+    $y = $r.Top + 14
+    [void][Win]::SetCursorPos($x, $y)
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    foreach ($step in 1..5) { Start-Sleep -Milliseconds 40; [void][Win]::SetCursorPos($x + $distance / 5 * $step, $y) }
+    Start-Sleep -Milliseconds 100
+    if ($Interrupt) {
+        $ignored = [IntPtr]::Zero
+        [void][Win]::SendMessageTimeout((Get-Widget), 0x1F, [IntPtr]::Zero, '', 2, 1000, [ref] $ignored) # WM_CANCELMODE
+        [void][Win]::SetCursorPos($x, $y - 300)
+    }
+    [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 1300
+    (Get-Rect (Get-Widget)).Left - $r.Left
+}
+
 function Send-Keys([string] $keys) {
     [System.Windows.Forms.SendKeys]::SendWait($keys)
     Start-Sleep -Milliseconds 300
@@ -316,7 +353,7 @@ Write-Host "タスクバー: $([Win]::Describe($taskbar)) dpi=$([Win]::GetDpiFor
 Save-Screen '00-before'
 
 Start-Process notepad.exe
-$notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', [NullString]::Value); if ($h -ne [IntPtr]::Zero) { $h } } 60
+$notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', [NullString]::Value); if ([Win]::IsWindowVisible($h)) { $h } } 60
 Start-Sleep -Seconds 2
 function Invoke-Notepad { $r = Get-Rect $notepad; Invoke-Mouse ($r.Right - 100) ($r.Bottom - 100) }
 Invoke-Notepad
@@ -431,18 +468,15 @@ Send-Keys '{ESC}'
 Start-Sleep -Milliseconds 800
 
 Write-Host 'ドラッグ'
-$before = Get-Rect (Get-Widget)
-$x = $before.Left + 40
-$y = $before.Top + 14
-[void][Win]::SetCursorPos($x, $y)
-[Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
-foreach ($step in 1..5) { Start-Sleep -Milliseconds 40; [void][Win]::SetCursorPos($x - 40 * $step, $y) }
-Start-Sleep -Milliseconds 100
-[Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
-Start-Sleep -Milliseconds 1300
-$after = Get-Rect (Get-Widget)
-Test-That 'ドラッグした分だけ動く' ($after.Left -eq $before.Left - 200) "$($before.Left) → $($after.Left)"
+$moved = Invoke-Drag -200
+Test-That 'ドラッグした分だけ動く' ($moved -eq -200) $moved
 Save-Screen '11-dragged'
+$moved = Invoke-Drag 60 -Interrupt
+Test-That '途中で中断されても、その位置に落ち着く' ($moved -gt 0 -and $moved -le 60) $moved
+Invoke-Time 'タイマー: 一時停止'
+Start-Sleep -Milliseconds 400
+Test-That '中断したあとも、押せばパネルが開く' ([bool](Get-Panel))
+Send-Keys '{ESC}'
 
 Write-Host '全画面のアプリ'
 $fullscreen = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', @'
@@ -489,6 +523,28 @@ if (Test-Path $edge) {
     Start-Sleep -Seconds 1
 }
 
+Write-Host '仮想デスクトップとデスクトップの表示'
+[Win]::PressWithWindowsKey(@(0x11, 0x44)) # Win + Ctrl + D
+$switched = Wait-Until { [Win]::IsCloaked($notepad) } 5
+Start-Sleep -Milliseconds 1500
+Save-Screen '13-virtual-desktop'
+Test-That '別の仮想デスクトップでも表示される' ($switched -and -not [Win]::IsCloaked((Get-Widget)) -and (Test-WidgetOnTop))
+[Win]::PressWithWindowsKey(@(0x11, 0x73)) # Win + Ctrl + F4
+$switched = Wait-Until { -not [Win]::IsCloaked($notepad) } 5
+Start-Sleep -Milliseconds 1500
+Test-That '元のデスクトップに戻っても表示される' ($switched -and (Test-WidgetOnTop))
+$r = Get-Rect $notepad
+[Win]::PressWithWindowsKey(@(0x44)) # Win + D
+$cleared = Wait-Until { [Win]::At($r.Right - 100, $r.Bottom - 100) -ne [IntPtr]::Zero -and
+    [Win]::ProcessOf([Win]::At($r.Right - 100, $r.Bottom - 100)) -ne [Win]::ProcessOf($notepad) } 5
+Start-Sleep -Milliseconds 1500
+Save-Screen '13-show-desktop'
+Test-That 'デスクトップを表示しても隠れない' ($cleared -and (Test-WidgetOnTop))
+[Win]::PressWithWindowsKey(@(0x44))
+Start-Sleep -Milliseconds 1500
+Test-That 'デスクトップの表示をやめても隠れない' (Test-WidgetOnTop)
+Invoke-Notepad
+
 Write-Host '明るい配色'
 $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $original = (Get-ItemProperty $personalize -ErrorAction Ignore).SystemUsesLightTheme
@@ -500,7 +556,7 @@ $ignored = [IntPtr]::Zero
 Start-Sleep -Milliseconds 2500
 Invoke-Time 'タイマー: 一時停止'
 Start-Sleep -Milliseconds 400
-Save-Screen '13-other-theme'
+Save-Screen '14-other-theme'
 Send-Keys '{ESC}'
 
 Write-Host '拡大率 150%'
@@ -509,7 +565,7 @@ Write-Host "  変更: $([Win]::SetScale(2))"
 Start-Sleep -Seconds 4
 Invoke-Time 'タイマー: 一時停止'
 Start-Sleep -Milliseconds 400
-Save-Screen '14-scaled'
+Save-Screen '15-scaled'
 Test-That '拡大率に合わせて表示し直す' ([Win]::GetDpiForWindow($taskbar) -gt $dpi -and (Test-WidgetFollowsTaskbar)) "$dpi → $([Win]::GetDpiForWindow($taskbar)) $([Win]::Describe((Get-Widget)))"
 $r = Get-Rect (Get-Panel)
 Test-That 'パネルの大きさも合っている' ($r.Right - $r.Left -eq $panelWidth * 1.5) "幅 $panelWidth → $($r.Right - $r.Left)"
@@ -523,12 +579,12 @@ $bar = Get-Rect $taskbar
 [Win]::SetAutoHide($taskbar, $true)
 Invoke-Notepad
 Start-Sleep -Milliseconds 2500
-Save-Screen '15-auto-hidden'
+Save-Screen '16-auto-hidden'
 Test-That 'タスクバーと一緒に隠れる' (-not (Get-Widget)) $(if (Get-Widget) { [Win]::Describe((Get-Widget)) })
 [void][Win]::SetCursorPos([int]($bar.Right / 2), $bar.Bottom - 1)
 [Win]::mouse_event(1, 1, 5, 0, [IntPtr]::Zero) # 実際の移動として伝わるようにする
 Start-Sleep -Milliseconds 1500
-Save-Screen '15-auto-shown'
+Save-Screen '16-auto-shown'
 $bar2 = Get-Rect $taskbar
 $r = if (Get-Widget) { Get-Rect (Get-Widget) }
 Test-That 'タスクバーと一緒に出てくる' ($r -and $r.Top -eq $bar2.Top) "$($r.Top) / $($bar2.Top)"
@@ -545,7 +601,7 @@ function Restart-Explorer {
     [void](Wait-Until { Test-WidgetOnTop } 10)
 }
 Restart-Explorer
-Save-Screen '16-explorer-restarted'
+Save-Screen '17-explorer-restarted'
 Test-That '再起動後のタスクバーにも表示される' ((Test-WidgetOnTop) -and (Test-WidgetFollowsTaskbar))
 Test-That 'タイマーは動き続けている' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
 
@@ -559,7 +615,7 @@ if ($isWindows10) {
         Restart-Explorer
         Invoke-Time 'タイマー: 一時停止'
         Start-Sleep -Milliseconds 500
-        Save-Screen "16-edge-$edge"
+        Save-Screen "17-edge-$edge"
         Test-That "端が変わっても合っている ($edge)" ((Test-WidgetFollowsTaskbar) -and (Get-Panel)) "$([Win]::Describe($taskbar)) / $([Win]::Describe((Get-Widget)))"
         Send-Keys '{ESC}'
     }
@@ -591,13 +647,14 @@ Write-Host ("  待機中の CPU 時間: {0:0} ms / 5 秒" -f ($app.TotalProcesso
 Invoke-Element (Get-Widget) 'タイマー: 開始'
 $stop = Wait-Until { Find-Element (Get-Widget) 'タイマー: 停止' } 5
 Test-That '時間切れになる' ([bool]$stop)
-foreach ($i in 1..4) { Save-Screen "17-finished-$i"; Start-Sleep -Milliseconds 300 }
+foreach ($i in 1..4) { Save-Screen "18-finished-$i"; Start-Sleep -Milliseconds 300 }
 Invoke-Time 'タイマー: 停止'
 Test-That '点滅中に時間を押すと止まる' ([bool](Find-Element (Get-Widget) 'タイマー: 開始'))
 Start-Sleep -Milliseconds 1000
-Save-Screen '18-stopped'
+Save-Screen '19-stopped'
 
 Write-Host '終了'
+Start-Sleep -Seconds 6 # Windows がすぐに消してくれなかった通知がメニューに重なることがあるので、消えるまで待つ
 Invoke-Element (Open-Menu) 'Task Watch を終了'
 Test-That 'メニューから終了できる' ($app.WaitForExit(5000))
 Test-That '正常に終了する' ($app.HasExited -and $app.ExitCode -eq 0) "exit=$($app.ExitCode)"
