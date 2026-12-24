@@ -108,9 +108,13 @@
     <!-- 完全に透明な部分はクリックが下のタスクバーに抜けてしまうため、見えない程度の色を付けておく。
          Canvas に入れるのは、ウィンドウの大きさに左右されずに中身の大きさを測るため -->
     <Canvas Background="#01000000">
-        <StackPanel x:Name="Cells">
-            <ContentControl x:Name="TimerCell" ContentTemplate="{StaticResource Cell}" Focusable="False"/>
-            <ContentControl x:Name="StopwatchCell" ContentTemplate="{StaticResource Cell}" Focusable="False"/>
-        </StackPanel>
+        <Grid>
+            <!-- アプリのアイコンに重なっても時間を読めるように、タスクバーに近い色を敷く -->
+            <Border Margin="1,2" CornerRadius="4" Background="{DynamicResource BarPlate}"/>
+            <StackPanel x:Name="Cells">
+                <ContentControl x:Name="TimerCell" ContentTemplate="{StaticResource Cell}" Focusable="False"/>
+                <ContentControl x:Name="StopwatchCell" ContentTemplate="{StaticResource Cell}" Focusable="False"/>
+            </StackPanel>
+        </Grid>
     </Canvas>
 </Window>

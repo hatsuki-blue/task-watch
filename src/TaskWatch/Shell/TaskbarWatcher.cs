@@ -4,15 +4,15 @@ using System.Windows.Threading;
 namespace TaskWatch.Shell;
 
 /// <summary>
-/// タスクバーの動きを見張る。位置の変化やアプリの切り替えはイベントですぐに受け取り、
+/// タスクバーの動きを見張る。位置と重なり順の変化はイベントですぐに受け取り、
 /// Explorer の再起動や設定の変更のように取りこぼすものは 1 秒ごとの確認で拾う。
 /// </summary>
 internal sealed class TaskbarWatcher : IDisposable
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Native.WinEventProc _callback; // 登録中に解放されないよう保持しておく
-    private IntPtr _foregroundHook;
-    private IntPtr _taskbarHook;
+    private readonly IntPtr _desktop = Native.GetDesktopWindow();
+    private IntPtr _hook;
     private IntPtr _hookedTaskbar;
 
     public TaskbarWatcher()
@@ -29,9 +29,6 @@ internal sealed class TaskbarWatcher : IDisposable
 
     public void Start()
     {
-        _foregroundHook = Native.SetWinEventHook(
-            Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND,
-            IntPtr.Zero, _callback, 0, 0, Native.WINEVENT_OUTOFCONTEXT);
         Check();
         _timer.Start();
     }
@@ -39,7 +36,6 @@ internal sealed class TaskbarWatcher : IDisposable
     public void Dispose()
     {
         _timer.Stop();
-        Native.UnhookWinEvent(_foregroundHook);
         Unhook();
     }
 
@@ -60,23 +56,25 @@ internal sealed class TaskbarWatcher : IDisposable
         _hookedTaskbar = taskbar;
         if (taskbar == IntPtr.Zero) return;
         uint threadId = Native.GetWindowThreadProcessId(taskbar, out uint processId);
-        _taskbarHook = Native.SetWinEventHook(
-            Native.EVENT_OBJECT_LOCATIONCHANGE, Native.EVENT_OBJECT_LOCATIONCHANGE,
+        _hook = Native.SetWinEventHook(
+            Native.EVENT_OBJECT_REORDER, Native.EVENT_OBJECT_LOCATIONCHANGE,
             IntPtr.Zero, _callback, processId, threadId, Native.WINEVENT_OUTOFCONTEXT);
     }
 
     private void Unhook()
     {
-        if (_taskbarHook != IntPtr.Zero) Native.UnhookWinEvent(_taskbarHook);
-        _taskbarHook = IntPtr.Zero;
+        if (_hook != IntPtr.Zero) Native.UnhookWinEvent(_hook);
+        _hook = IntPtr.Zero;
         _hookedTaskbar = IntPtr.Zero;
     }
 
     private void OnWinEvent(
         IntPtr hook, uint eventType, IntPtr hwnd, int objectId, int childId, uint threadId, uint time)
     {
-        if (eventType == Native.EVENT_SYSTEM_FOREGROUND) Check();
-        else if (objectId == Native.OBJID_WINDOW && Current != null
-            && (hwnd == Current.Handle || hwnd == Current.TrayHandle)) Check();
+        // 重なり順の変化は、親であるデスクトップの「並べ替え」として届く
+        bool isChange = eventType == Native.EVENT_OBJECT_REORDER ? hwnd == _desktop
+            : eventType == Native.EVENT_OBJECT_LOCATIONCHANGE && objectId == Native.OBJID_WINDOW
+                && Current != null && (hwnd == Current.Handle || hwnd == Current.TrayHandle);
+        if (isChange) Check();
     }
 }

@@ -40,6 +40,7 @@ internal static class Theme
             Set("Text", SystemColors.WindowTextColor);
             Set("TextDim", SystemColors.WindowTextColor);
             Set("TextFaint", SystemColors.GrayTextColor);
+            Set("BarPlate", SystemColors.WindowColor);
             Set("BarHover", SystemColors.WindowColor);
             Set("BarPressed", SystemColors.WindowColor);
             Set("Surface", SystemColors.WindowColor);
@@ -57,6 +58,7 @@ internal static class Theme
         Set("Text", Pick(0xE4000000, 0xFFFFFFFF));
         Set("TextDim", Pick(0x9E000000, 0xC5FFFFFF));
         Set("TextFaint", Pick(0x72000000, 0x87FFFFFF));
+        Set("BarPlate", Pick(0xD9EEEEEE, 0xD91C1C1C)); // Windows 11 の標準のタスクバーと同じ色
         Set("BarHover", Pick(0x99FFFFFF, 0x18FFFFFF));
         Set("BarPressed", Pick(0x66FFFFFF, 0x0CFFFFFF));
         Set("Surface", Pick(0xFFF9F9F9, 0xFF2C2C2C));

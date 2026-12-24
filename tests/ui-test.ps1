@@ -279,24 +279,18 @@ function Test-WidgetFollowsTaskbar {
         ($r.Bottom - $r.Top -eq $bar.Bottom - $bar.Top -or $r.Right - $r.Left -eq $bar.Right - $bar.Left)
 }
 
-# サインイン直後の「プライバシー設定の選択」が全画面で残っていたら閉じる
-function Close-FirstRunScreen {
-    foreach ($i in 1..15) {
-        $window = [Win]::GetForegroundWindow()
-        $process = Get-Process -Id ([Win]::ProcessOf($window)) -ErrorAction Ignore
-        if ($process.ProcessName -notin 'WWAHost', 'CloudExperienceHost', 'UserOOBEBroker') { return }
-        $button = Find-Element $window 'Accept'
-        if (-not $button) { $button = Find-Element $window 'Next' }
-        if ($button) {
-            $r = $button.Current.BoundingRectangle
-            Write-Host "初期設定の画面: $($process.ProcessName)「$($button.Current.Name)」を押す $r"
-            Invoke-Mouse ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
-        }
-        Start-Sleep -Seconds 2
+# 初めてサインインした直後に出る案内（プライバシー設定、Edge や WSL の準備など）が、操作の邪魔をしないようにする
+function Stop-FirstRunScreen {
+    $policies = 'HKLM:\SOFTWARE\Policies\Microsoft'
+    foreach ($policy in @('Windows\OOBE', 'DisablePrivacyExperience'), @('Edge', 'HideFirstRunExperience')) {
+        $key = Join-Path $policies $policy[0]
+        if (-not (Test-Path $key)) { [void](New-Item $key -Force) }
+        Set-ItemProperty $key $policy[1] 1 -Type DWord
     }
-    Write-Host "初期設定の画面を終了させる: $($process.ProcessName)"
-    $process.Kill()
+    Get-Process WWAHost, msedge, wsl -ErrorAction Ignore | Stop-Process -Force
     Start-Sleep -Seconds 3
+    $front = Get-Process -Id ([Win]::ProcessOf([Win]::GetForegroundWindow())) -ErrorAction Ignore
+    if ($front.ProcessName -in 'SearchHost', 'StartMenuExperienceHost') { Send-Keys '{ESC}' }
 }
 
 # 想定外のエラーで止まっても、手がかりを残す
@@ -311,7 +305,7 @@ trap {
 # ---- 確認 ----
 
 Write-Host "Windows: $([Environment]::OSVersion.VersionString) / $((Get-CimInstance Win32_OperatingSystem).Caption)"
-Close-FirstRunScreen
+Stop-FirstRunScreen
 Write-Host "解像度の変更: $([Win]::SetResolution(1920, 1080))"
 Start-Sleep -Seconds 3
 $screen = Get-Rect ([Win]::GetDesktopWindow())
@@ -322,7 +316,12 @@ Write-Host "タスクバー: $([Win]::Describe($taskbar)) dpi=$([Win]::GetDpiFor
 Save-Screen '00-before'
 
 Start-Process notepad.exe
-Start-Sleep -Seconds 3
+$notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', $null); if ($h -ne [IntPtr]::Zero) { $h } } 20
+Start-Sleep -Seconds 2
+if ([Win]::GetForegroundWindow() -ne $notepad) {
+    $r = Get-Rect $notepad
+    Invoke-Mouse ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))
+}
 Save-Screen '00-before-start'
 $foreground = [Win]::GetForegroundWindow()
 Write-Host "作業中のアプリ: $([Win]::Describe($foreground))"
@@ -346,6 +345,7 @@ Test-That '閉じると作業中のアプリに戻る' ([Win]::GetForegroundWind
 
 Write-Host 'タスクバー上での操作'
 [void][Win]::SetCursorPos($r.Left + 30, $r.Top + 14)
+Start-Sleep -Milliseconds 300
 Invoke-Wheel 2
 Test-That 'ホイールで 1 分ずつ増える' ((Get-Texts (Get-Widget)) -contains '07:00') ((Get-Texts (Get-Widget)) -join ' ')
 Invoke-Wheel -2
@@ -421,10 +421,12 @@ Invoke-Mouse ($r.Left - 6) ($bar.Bottom - 4)
 Start-Sleep -Milliseconds 500
 Save-Screen '09-taskbar-clicked'
 Test-That 'タスクバーを押しても隠れない' (Test-WidgetOnTop)
+$widget = Get-Widget
 Send-Keys '^{ESC}'
 Start-Sleep -Milliseconds 1500
 Save-Screen '10-start-menu'
-Test-That 'スタートメニューを開いてもタスクバーの手前にある' ([Win]::Frontmost((Get-Widget), $taskbar) -eq (Get-Widget))
+# スタートメニューが開いている間は、タスクバーもウィジェットも列挙の対象から外れることがある
+Test-That 'スタートメニューを開いても隠れない' ([Win]::IsWindowVisible($widget) -and [Win]::Frontmost($widget, $taskbar) -ne $taskbar)
 Send-Keys '{ESC}'
 Start-Sleep -Milliseconds 800
 
@@ -462,11 +464,28 @@ Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen-closed'
 Test-That '全画面をやめると戻る' (Test-WidgetOnTop)
 
+$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+if (Test-Path $edge) {
+    Start-Process $edge -ArgumentList '--no-first-run', '--new-window', 'about:blank'
+    Start-Sleep -Seconds 6
+    foreach ($what in '隠れる', '戻る') {
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        [System.Windows.Forms.SendKeys]::SendWait('{F11}')
+        $done = Wait-Until { [bool](Get-Widget) -eq ($what -eq '戻る') } 3
+        Test-That "ブラウザーの F11 ですぐに$what" ($done -and $watch.ElapsedMilliseconds -lt 700) "$($watch.ElapsedMilliseconds) ms"
+        Start-Sleep -Seconds 2
+    }
+    Save-Screen '12-browser'
+    Test-That 'F11 で戻したあとも操作できる' (Test-WidgetOnTop)
+    Get-Process msedge -ErrorAction Ignore | Stop-Process -Force
+    Start-Sleep -Seconds 1
+}
+
 Write-Host '明るい配色'
 $personalize = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 $original = (Get-ItemProperty $personalize -ErrorAction Ignore).SystemUsesLightTheme
 $opposite = if ($original -eq 1) { 0 } else { 1 }
-New-Item $personalize -Force -ErrorAction Ignore | Out-Null
+if (-not (Test-Path $personalize)) { [void](New-Item $personalize -Force) }
 Set-ItemProperty $personalize SystemUsesLightTheme $opposite -Type DWord
 $ignored = [IntPtr]::Zero
 [void][Win]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 1000, [ref] $ignored)
@@ -512,8 +531,8 @@ function Restart-Explorer {
     Start-Sleep -Seconds 2
     $script:taskbar = Wait-Taskbar 10
     if (-not $taskbar) { Start-Process explorer.exe; $script:taskbar = Wait-Taskbar 20 }
+    Stop-FirstRunScreen
     [void](Wait-Until { Test-WidgetOnTop } 10)
-    Start-Sleep -Milliseconds 1500
 }
 Restart-Explorer
 Save-Screen '16-explorer-restarted'

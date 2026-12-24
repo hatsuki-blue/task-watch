@@ -94,7 +94,7 @@ public partial class WidgetWindow : Window
         var visibility = taskbar.IsVisible ? Visibility.Visible : Visibility.Hidden;
         if (Visibility != visibility) Visibility = visibility;
         // 全画面のアプリが閉じると、Explorer はタスクバーだけを最前面に戻すので、その手前に出し直す
-        if (taskbar.IsVisible && !IsAboveTaskbar())
+        if (taskbar.IsVisible && IsBehindTaskbar())
         {
             Native.SetWindowPos(_handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
                 Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
@@ -171,7 +171,7 @@ public partial class WidgetWindow : Window
         Cells.UpdateLayout();
     }
 
-    private bool IsAboveTaskbar()
+    private bool IsBehindTaskbar()
     {
         IntPtr first = IntPtr.Zero;
         Native.EnumWindows((hwnd, _) =>
@@ -179,7 +179,7 @@ public partial class WidgetWindow : Window
             if (hwnd == _handle || hwnd == TaskbarHandle) first = hwnd;
             return first == IntPtr.Zero; // 先に見つかったほうが手前にある
         }, IntPtr.Zero);
-        return first == _handle;
+        return first == TaskbarHandle;
     }
 
     private PixelRect GetBounds() =>
