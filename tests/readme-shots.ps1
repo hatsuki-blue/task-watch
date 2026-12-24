@@ -32,7 +32,7 @@ function Click([int] $x, [int] $y) {
 }
 function Shot([string] $name) {
     $p = [U]::Rect([U]::FindWindow([NullString]::Value, 'Task Watch')); $t = [U]::Rect([U]::FindWindow('Shell_TrayWnd', [NullString]::Value))
-    $left = $p.L - 60; $width = $p.R + 60 - $left; $top = $p.T - 30
+    $left = $p.L - 48; $width = $t.R - $left; $top = $p.T - 30
     $image = [System.Drawing.Bitmap]::new($width, $t.B - $top)
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($left, $top, 0, 0, $image.Size)
     $image.Save((Join-Path $Output "$name.png"))
@@ -45,6 +45,16 @@ function Set-Theme([int] $light) {
     [void][U]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 1000, [ref] $r)
     Start-Sleep -Seconds 2
 }
+# 配色を変えただけでは、タスクバーの背景が描き替わらないことがある
+function Restart-Explorer {
+    Get-Process explorer -ErrorAction Ignore | Stop-Process -Force
+    foreach ($i in 1..30) {
+        Start-Sleep -Seconds 1
+        if ($i -gt 4 -and [U]::FindWindow('Shell_TrayWnd', [NullString]::Value) -ne [IntPtr]::Zero) { break }
+        if ($i -eq 12) { Start-Process explorer.exe }
+    }
+    Start-Sleep -Seconds 5
+}
 function Backdrop([string] $color) {
     Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', @"
 Add-Type -AssemblyName System.Windows.Forms
@@ -55,7 +65,7 @@ Add-Type -AssemblyName System.Windows.Forms
 
 Get-Process TaskWatch, notepad, msedge -ErrorAction Ignore | Stop-Process -Force
 [void][U]::SystemParametersInfo(0x9F, 2, [IntPtr]::Zero, 1)
-Set-Theme 1
+Set-Theme 1; Restart-Explorer
 $folder = Join-Path $env:APPDATA 'TaskWatch'
 [void](New-Item -ItemType Directory -Force $folder)
 Set-Content (Join-Path $folder 'settings.ini') "TimerDuration=180`r`n"
@@ -70,8 +80,9 @@ $w = [U]::Rect((Widget)); $quarter = [int](($w.B - $w.T) / 4)
 Click ($w.L + 40) ($w.T + $quarter); Start-Sleep -Milliseconds 700; Shot 'readme-light-timer'
 Click ($w.L + 40) ($w.B - $quarter); Start-Sleep -Milliseconds 700; Shot 'readme-light-stopwatch'
 [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-$back.Kill(); Set-Theme 0; $back = Backdrop '#22384F'
+$back.Kill(); Set-Theme 0; Restart-Explorer; $back = Backdrop '#22384F'
 Start-Sleep -Seconds 4
+$w = [U]::Rect((Widget))
 Click ($w.L + 40) ($w.T + $quarter); Start-Sleep -Milliseconds 700; Shot 'readme-dark-timer'
 Click ($w.L + 40) ($w.B - $quarter); Start-Sleep -Milliseconds 700; Shot 'readme-dark-stopwatch'
 $back.Kill(); $app.Kill()
