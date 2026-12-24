@@ -39,18 +39,32 @@ jobs:
           path: app
       - run: ./tests/ui-test.ps1 -Exe app/TaskWatch.exe -Output ui-test-results
         shell: pwsh
-      # 一時的: 開発環境から画面を確かめるため、縮小した画像をログに出す
+      # 一時的: 全画面時のタスクバーの状態とイベントを調べる
+      - if: always()
+        shell: pwsh
+        run: ./tests/probe.ps1 -Exe app/TaskWatch.exe
+      # 一時的: 開発環境から画面を確かめるため、画像をログに出す
       - if: always()
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing
+          $jpeg = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+          $options = [System.Drawing.Imaging.EncoderParameters]::new(1)
+          $options.Param[0] = [System.Drawing.Imaging.EncoderParameter]::new([System.Drawing.Imaging.Encoder]::Quality, [long]90)
+          function Dump($image, [string] $name) {
+            $stream = [System.IO.MemoryStream]::new()
+            $image.Save($stream, $jpeg, $options)
+            $text = [Convert]::ToBase64String($stream.ToArray())
+            Write-Host "@@FILE $name"
+            for ($i = 0; $i -lt $text.Length; $i += 8000) { Write-Host "@@DATA $($text.Substring($i, [Math]::Min(8000, $text.Length - $i)))" }
+          }
           foreach ($file in Get-ChildItem ui-test-results/*.png) {
             $image = [System.Drawing.Bitmap]::new($file.FullName)
-            $stream = [System.IO.MemoryStream]::new()
-            $image.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
-            $text = [Convert]::ToBase64String($stream.ToArray())
-            Write-Host "@@FILE $($file.Name)"
-            for ($i = 0; $i -lt $text.Length; $i += 8000) { Write-Host "@@DATA $($text.Substring($i, [Math]::Min(8000, $text.Length - $i)))" }
+            $w = $image.Width; $h = $image.Height
+            $cw = [Math]::Min(1000, $w); $ch = [Math]::Min(640, $h); $bh = [Math]::Min(80, $h)
+            Dump $image.Clone([System.Drawing.Rectangle]::new($w - $cw, $h - $ch, $cw, $ch), $image.PixelFormat) "$($file.BaseName).corner.jpg"
+            Dump $image.Clone([System.Drawing.Rectangle]::new(0, $h - $bh, $w, $bh), $image.PixelFormat) "$($file.BaseName).bar.jpg"
+            Dump ([System.Drawing.Bitmap]::new($image, [int]($w / 2), [int]($h / 2))) "$($file.BaseName).half.jpg"
           }
       - uses: actions/upload-artifact@v7
         if: always()
