@@ -123,11 +123,29 @@ public partial class WidgetWindow : Window
         Dispatcher.BeginInvoke(new Action(UpdateBounds), DispatcherPriority.Loaded);
     }
 
-    private static IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (message != Native.WM_MOUSEACTIVATE) return IntPtr.Zero;
         handled = true;
-        return (IntPtr)Native.MA_NOACTIVATE;
+        int mouseMessage = (int)((long)lParam >> 16) & 0xFFFF;
+        return (IntPtr)(TakesFocus(mouseMessage) ? Native.MA_ACTIVATE : Native.MA_NOACTIVATE);
+    }
+
+    /// <summary>
+    /// 押されたときにフォーカスを受け取るか。普段は受け取らないが、スタートメニューが開いている間は、
+    /// クリックでフォーカスが移らないかぎりスタートメニューが閉じず、操作パネルやメニューにもフォーカスを移せない。
+    /// そこで、それらを開くときだけは受け取る。
+    /// </summary>
+    private bool TakesFocus(int mouseMessage)
+    {
+        if (!_taskbar.IsRaised || Native.IsOwnWindow(Native.GetForegroundWindow())) return false;
+        if (mouseMessage == Native.WM_RBUTTONDOWN) return true;
+        if (_timer.IsFinished && TimerCell.IsMouseOver) return false; // 時間切れの通知を止めるだけ
+        for (var element = Mouse.DirectlyOver as DependencyObject; element != null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (element is ButtonBase) return false;
+        }
+        return true;
     }
 
     private void UpdateBounds()

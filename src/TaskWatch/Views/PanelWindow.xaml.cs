@@ -61,7 +61,12 @@ public partial class PanelWindow : Window
     internal void Open(TaskbarInfo taskbar, PixelRect target, CellViewModel tab)
     {
         bool wasVisible = IsVisible;
-        if (!wasVisible) _previousWindow = Native.GetForegroundWindow();
+        if (!wasVisible)
+        {
+            _previousWindow = Native.GetForegroundWindow();
+            // ウィジェットからフォーカスを引き継ぐときは、閉じたあとにどこへ戻すかを Windows に任せる
+            if (Native.IsOwnWindow(_previousWindow)) _previousWindow = IntPtr.Zero;
+        }
         (tab == _timer ? TimerTab : StopwatchTab).IsChecked = true;
         Place(taskbar, target);
         Show();
