@@ -62,6 +62,7 @@ public static class Win
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE result);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE mode, int flags);
     [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfo(uint action, uint param, ref int value, uint flags);
     [DllImport("user32.dll")] static extern bool GetWindowBand(IntPtr hwnd, out int band);
     [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(
@@ -94,6 +95,13 @@ public static class Win
     public static IntPtr At(int x, int y) { return WindowFromPoint(new POINT { X = x, Y = y }); }
 
     public static uint ProcessOf(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd, out pid); return pid; }
+
+    // ホイールの回転をどのウィンドウに送るか。0: 入力中のウィンドウ、2: マウスの下のウィンドウ（Windows 10 / 11 の既定）
+    public static int WheelRouting
+    {
+        get { int value = -1; SystemParametersInfo(0x201C, 0, ref value, 0); return value; }
+        set { SystemParametersInfo(0x201D, 0, ref value, 0); }
+    }
 
     // 重なり順の階層。スタートメニューを開いている間は、タスクバーが通常より手前の階層に移される
     public static int Band(IntPtr hwnd) { int band; return GetWindowBand(hwnd, out band) ? band : -1; }
@@ -316,10 +324,8 @@ Save-Screen '00-before'
 Start-Process notepad.exe
 $notepad = Wait-Until { $h = [Win]::FindWindow('Notepad', [NullString]::Value); if ($h -ne [IntPtr]::Zero) { $h } } 20
 Start-Sleep -Seconds 2
-if ([Win]::GetForegroundWindow() -ne $notepad) {
-    $r = Get-Rect $notepad
-    Invoke-Mouse ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))
-}
+function Invoke-Notepad { $r = Get-Rect $notepad; Invoke-Mouse ($r.Right - 100) ($r.Bottom - 100) }
+Invoke-Notepad
 Save-Screen '00-before-start'
 $foreground = [Win]::GetForegroundWindow()
 Write-Host "作業中のアプリ: $([Win]::Describe($foreground))"
@@ -344,6 +350,9 @@ Test-That 'Esc でパネルが閉じる' ([bool](Wait-Until { -not (Get-Panel) }
 Test-That '閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
 
 Write-Host 'タスクバー上での操作'
+Write-Host "  ホイールの送り先: $([Win]::WheelRouting)"
+[Win]::WheelRouting = 2
+$r = Get-Rect (Get-Widget)
 [void][Win]::SetCursorPos($r.Left + 30, $r.Top + 14)
 Start-Sleep -Milliseconds 300
 Invoke-Wheel 2
@@ -378,7 +387,7 @@ Save-Screen '05-timer-panel'
 Invoke-Time 'タイマー: 一時停止'
 Test-That 'もう一度押すとパネルが閉じる' (-not (Get-Panel))
 Invoke-Time 'タイマー: 一時停止'
-Invoke-Mouse 200 200
+Invoke-Notepad
 Test-That 'ほかの場所を押すとパネルが閉じる' (-not (Get-Panel))
 Invoke-Element (Get-Widget) 'タイマー: リセット'
 Invoke-Time 'タイマー: 開始'
@@ -394,7 +403,7 @@ Write-Host 'メニュー'
 $menu = Open-Menu
 Test-That '右クリックでメニューが開く' ([bool]$menu)
 Save-Screen '07-menu'
-Invoke-Mouse 200 200
+Invoke-Notepad
 Test-That 'ほかの場所を押すとメニューが閉じる' ($menu -and -not [Win]::IsWindowVisible($menu) -and [bool](Get-Widget))
 $menu = Open-Menu
 Test-That 'もう一度開ける' ([bool]$menu)
@@ -520,7 +529,7 @@ Test-That '拡大率を戻しても合っている' ([Win]::GetDpiForWindow($tas
 Write-Host '自動的に隠す'
 $bar = Get-Rect $taskbar
 [Win]::SetAutoHide($taskbar, $true)
-Invoke-Mouse 200 200
+Invoke-Notepad
 Start-Sleep -Milliseconds 2500
 Save-Screen '15-auto-hidden'
 Test-That 'タスクバーと一緒に隠れる' (-not (Get-Widget)) $(if (Get-Widget) { [Win]::Describe((Get-Widget)) })
