@@ -39,6 +39,14 @@ jobs:
           path: app
       - run: ./tests/ui-test.ps1 -Exe app/TaskWatch.exe -Output ui-test-results
         shell: pwsh
+      # 一時的: テストした exe そのものを受け取るため、ログに出す
+      - if: always() && matrix.os == 'windows-2025'
+        shell: pwsh
+        run: |
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path app/TaskWatch.exe).Path))
+          Write-Host "@@FILE TaskWatch.exe"
+          for ($i = 0; $i -lt $text.Length; $i += 8000) { Write-Host "@@DATA $($text.Substring($i, [Math]::Min(8000, $text.Length - $i)))" }
+          Write-Host "SHA256: $((Get-FileHash app/TaskWatch.exe).Hash)"
       # 一時的: 開発環境から画面を確かめるため、画像をログに出す
       - if: always()
         shell: pwsh
