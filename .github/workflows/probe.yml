@@ -8,9 +8,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [1, 2]
-        script: [full, hide, nohide, nodock, theme]
-    runs-on: windows-2022
+        script: [auto]
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6

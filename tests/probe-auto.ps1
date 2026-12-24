@@ -161,19 +161,28 @@ public static class Z
     static string Cls(IntPtr h) { var t = new StringBuilder(100); GetClassName(h, t, 100); return t.ToString(); }
     static string Txt(IntPtr h) { var t = new StringBuilder(100); GetWindowText(h, t, 100); return t.ToString(); }
     static int Band(IntPtr h) { int b; return GetWindowBand(h, out b) ? b : -1; }
+    [StructLayout(LayoutKind.Sequential)] struct AB { public int Size; public IntPtr W; public uint M; public uint E; public int L, T, R, B; public IntPtr P; }
+    [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint m, ref AB d);
+    [StructLayout(LayoutKind.Sequential)] struct RC { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
+    [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+    static string Rc(IntPtr h) { RC r; GetWindowRect(h, out r); return "(" + r.L + "," + r.T + ")-(" + r.R + "," + r.B + ")"; }
+    static bool Reachable(IntPtr h) { RC r; GetWindowRect(h, out r); return WindowFromPoint(new PT { X = (r.L + r.R) / 2, Y = (r.T + r.B) / 2 }) == h; }
+    static string Hide() { var d = new AB(); d.Size = Marshal.SizeOf(d); return ((int)SHAppBarMessage(4, ref d) & 1) == 1 ? "自動的に隠す=オン" : "自動的に隠す=オフ"; }
     public static bool HasTaskbar() { var t = FindWindow("Shell_TrayWnd", null); return t != IntPtr.Zero && FindWindowEx(t, IntPtr.Zero, "TrayNotifyWnd", null) != IntPtr.Zero; }
     public static string State()
     {
-        var s = new StringBuilder();
+        var s = new StringBuilder(Hide() + " ");
         var listed = new HashSet<IntPtr>();
         EnumWindows((h, p) => { listed.Add(h); return true; }, IntPtr.Zero);
         for (var t = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null); t != IntPtr.Zero; t = FindWindowEx(IntPtr.Zero, t, "Shell_TrayWnd", null))
         {
             uint pid; GetWindowThreadProcessId(t, out pid);
-            s.Append("T[" + t.ToString("X") + " pid=" + pid + " 階層=" + Band(t) + (listed.Contains(t) ? " 列挙○" : " 列挙×") + (IsWindowVisible(t) ? "" : " 非表示") + "] ");
+            s.Append("T[" + t.ToString("X") + " pid=" + pid + " 階層=" + Band(t) + (listed.Contains(t) ? " 列挙○" : " 列挙×") + (IsWindowVisible(t) ? "" : " 非表示") + " " + Rc(t) + "] ");
         }
         var w = FindWindowEx(IntPtr.Zero, IntPtr.Zero, null, "Task Watch ウィジェット");
-        if (w != IntPtr.Zero) s.Append("W[階層=" + Band(w) + (IsWindowVisible(w) ? "" : " 非表示") + " 所有者=" + (GetWindow(w, 4) == IntPtr.Zero ? "なし" : Cls(GetWindow(w, 4))) + "] ");
+        if (w != IntPtr.Zero) s.Append("W[階層=" + Band(w) + (IsWindowVisible(w) ? "" : " 非表示") + " " + Rc(w) + (Reachable(w) ? " 押せる" : " 押せない") + " 所有者=" + (GetWindow(w, 4) == IntPtr.Zero ? "なし" : Cls(GetWindow(w, 4))) + "] ");
         var f = GetForegroundWindow();
         s.Append("手前=" + Cls(f) + " \"" + Txt(f) + "\"");
         return s.ToString();
@@ -453,68 +462,76 @@ Test-That '最初は 5 分になっている' $ready
 Write-Host "  アプリの応答: $response ms、画面の部品を調べる準備: $($watch.ElapsedMilliseconds - $response) ms"
 
 Invoke-Element (Get-Widget) 'タイマー: 開始'
-Write-Host 'Explorer の再起動'
-function Restart-Explorer {
-    Get-Process explorer -ErrorAction Ignore | Stop-Process -Force
-    Start-Sleep -Seconds 2
-    $script:taskbar = Wait-Taskbar 10
-    if (-not $taskbar) { Start-Process explorer.exe; $script:taskbar = Wait-Taskbar 20 }
-    Stop-FirstRunScreen
-    [void](Wait-Until { Test-WidgetOnTop } 10)
-    Write-State '再起動後'
+
+$rects = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+function Write-Saved([string] $when) {
+    $s = (Get-ItemProperty $rects).Settings
+    Write-Host "@@P $((Get-Date).ToString('mm:ss.f')) $when  保存されている設定 [8]=$($s[8]) [12]=$($s[12])"
 }
-Restart-Explorer
-Save-Screen '17-explorer-restarted'
-Test-That '再起動後のタスクバーにも表示される' { (Test-WidgetOnTop) -and (Test-WidgetFollowsTaskbar) }
-Test-That 'タイマーは動き続けている' { Find-Element (Get-Widget) 'タイマー: 一時停止' }
-
-if ($isWindows10) {
-    Write-Host '縦置きのタスクバー（Windows 10 のみ）'
-    $rects = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
-    $settings = (Get-ItemProperty $rects).Settings
-    foreach ($edge in 0, 1, 3) { # 左、上、下
-        $settings[12] = $edge
-        Set-ItemProperty $rects Settings $settings
-        Restart-Explorer
-        Open-Panel 'タイマー: 一時停止'
-        Save-Screen "17-edge-$edge"
-        Test-That "端が変わっても合っている ($edge)" { (Test-WidgetFollowsTaskbar) -and (Get-Panel) } {
-            "$([Win]::Describe($taskbar)) / $([Win]::Describe((Get-Widget)))" }
-        Send-Keys '{ESC}'
-    }
+function Section([string] $title) { Write-Host "@@P ==== $title" }
+function Watch([string] $what) { Start-Sleep -Milliseconds 500; Write-State "$what 0.5秒"; Start-Sleep -Milliseconds 2500; Write-State "$what 3秒" }
+function Invoke-Desktop { Invoke-Mouse 1750 300 }
+function Show-Bar {
+    $b = Get-Rect ([Win]::GetDesktopWindow())
+    [void][Win]::SetCursorPos(900, $b.Bottom - 1); [Win]::mouse_event(1, 1, 5, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 1500
 }
+function Start-Menu2 { Send-Keys '^{ESC}'; Start-Sleep -Milliseconds 1300 }
 
-Write-Host '二重起動'
-$second = Start-Process $Exe -PassThru
-Test-That '2 つ目はすぐに終了する' ($second.WaitForExit(5000))
-Test-That '動いているほうのパネルが開く' { Get-Panel }
-Send-Keys '{ESC}'
+Section '保存されている設定'
+Write-Saved '最初'
+[Win]::SetAutoHide($taskbar, $true); Start-Sleep -Milliseconds 1500; Write-Saved 'オンにして1.5秒'
+[Win]::SetAutoHide($taskbar, $false); Start-Sleep -Milliseconds 1500; Write-Saved 'オフにして1.5秒'
+Start-Sleep -Seconds 3; Write-Saved 'オフにして4.5秒'
+[Win]::SetAutoHide($taskbar, $true); Start-Sleep -Milliseconds 1500; Write-Saved 'もう一度オンにして1.5秒'
 
-Write-Host '負荷'
-Write-State '負荷の前'
-$app.Refresh()
-$cpu = $app.TotalProcessorTime.TotalMilliseconds
-Start-Sleep -Seconds 10
-$app.Refresh()
-Write-Host ("  計測中の CPU 時間: {0:0} ms / 10 秒、メモリ: {1:0} MB" -f ($app.TotalProcessorTime.TotalMilliseconds - $cpu), ($app.PrivateMemorySize64 / 1MB))
-Stop-App
-
-Write-Host 'スタートメニューが開いている間に起動する'
-Open-StartMenu
-$app = Start-Process $Exe -PassThru
-Start-Sleep -Seconds 3
-Write-State '起動して3秒'
-Close-StartMenu
-Test-That '閉じると表示される' { Test-WidgetOnTop }
-Write-State '確かめた後'
+Section 'アプリあり、デスクトップが手前'
+Invoke-Desktop; Watch 'デスクトップを押して'
+Start-Menu2; Write-State '開いて'
+Send-Keys '{ESC}'; Watch '閉じて'
 Save-Screen '20-state'
-$widget = Get-Widget
-Open-StartMenu
-Test-That '次にスタートメニューを開いても隠れない' { Test-WidgetOnTop $widget }
-Close-StartMenu
-Write-State '終わり'
+Invoke-Desktop; Watch 'もう一度デスクトップを押して'
+Invoke-Notepad; Watch 'メモ帳を押して'
+Show-Bar; Write-State '端に寄せて出して'
 Save-Screen '21-state'
+Invoke-Notepad; Watch 'メモ帳を押して'
+
+Section 'アプリなし、デスクトップが手前'
 Stop-App
+Invoke-Desktop; Watch 'デスクトップを押して'
+Start-Menu2; Write-State '開いて'
+Send-Keys '{ESC}'; Watch '閉じて'
+Section 'そのまま起動'
+$app = Start-Process $Exe -PassThru; Start-Sleep -Seconds 3; Write-State '起動して3秒'
+Save-Screen '22-state'
+Invoke-Desktop; Watch 'デスクトップを押して'
+Invoke-Notepad; Watch 'メモ帳を押して'
+Show-Bar; Write-State '端に寄せて出して'
+Save-Screen '23-state'
+Start-Menu2; Write-State '開いて'
+Send-Keys '{ESC}'; Watch '閉じて'
 
+Section 'スタートメニューが開いている間に起動、デスクトップが手前'
+Stop-App
+Invoke-Desktop; Watch 'デスクトップを押して'
+Start-Menu2; Write-State '開いて'
+$app = Start-Process $Exe -PassThru; Start-Sleep -Seconds 3; Write-State '起動して3秒'
+Send-Keys '{ESC}'; Watch '閉じて'
+Invoke-Notepad; Watch 'メモ帳を押して'
+Show-Bar; Write-State '端に寄せて出して'
+Save-Screen '24-state'
+Invoke-Notepad; Watch 'メモ帳を押して'
 
-if ($failures.Count -gt 0) { $failures | ForEach-Object { Write-Host "  - $_" }; exit 1 }
+Section '「自動的に隠す」のまま Explorer を再起動'
+Get-Process explorer -ErrorAction Ignore | Stop-Process -Force; Start-Sleep -Seconds 2
+$taskbar = Wait-Taskbar 10
+if (-not $taskbar) { Start-Process explorer.exe; $taskbar = Wait-Taskbar 20 }
+Start-Sleep -Seconds 3; Write-State '再起動して'; Write-Saved '再起動して'
+Start-Sleep -Seconds 5; Write-State '再起動して5秒後'
+Start-Menu2; Write-State '開いて'
+Send-Keys '{ESC}'; Watch '閉じて'
+Invoke-Notepad; Watch 'メモ帳を押して'
+Show-Bar; Write-State '端に寄せて出して'
+Save-Screen '25-state'
+[Win]::SetAutoHide($taskbar, $false); Start-Sleep -Milliseconds 1500; Write-State 'オフに戻して'
+Stop-App
