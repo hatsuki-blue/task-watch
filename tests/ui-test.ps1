@@ -245,8 +245,8 @@ function Invoke-Wheel([int] $notches) {
 }
 
 # ウィジェットの時間の部分（ボタンの左側、縦置きなら上側）を押す
-function Invoke-Time([string] $button) {
-    $element = Wait-Until { Find-Element (Get-Widget) $button } 3
+function Invoke-Time([string] $button, $widget = (Get-Widget)) {
+    $element = Wait-Until { Find-Element $widget $button } 3
     if (-not $element) { Test-That "「$button」が見つかる" $false; return }
     $r = $element.Current.BoundingRectangle
     $bar = Get-Rect $taskbar
@@ -255,8 +255,8 @@ function Invoke-Time([string] $button) {
 }
 
 # 時間の部分を押してパネルを開き、開くときの動きが終わるまで待つ
-function Open-Panel([string] $button) {
-    Invoke-Time $button
+function Open-Panel([string] $button, $widget = (Get-Widget)) {
+    Invoke-Time $button $widget
     [void](Wait-Until { Get-Panel } 5)
     Start-Sleep -Milliseconds 400
 }
@@ -297,16 +297,21 @@ function Close-StartMenu {
     Start-Sleep -Milliseconds 300
 }
 
-# 右クリックのメニューを開き、そのウィンドウを返す
-function Open-Menu {
-    $before = [Win]::TopLevel($script:app.Id)
-    $r = Get-Rect (Get-Widget)
-    Invoke-Mouse ($r.Left + 12) ([int](($r.Top + $r.Bottom) / 2)) 'Right'
+# 新しく開いたメニューのウィンドウを返す
+function Wait-Menu($before) {
     Wait-Until {
         foreach ($hwnd in [Win]::TopLevel($script:app.Id)) {
             if ($hwnd -notin $before -and [Win]::IsWindowVisible($hwnd) -and (Find-Element $hwnd 'Task Watch を終了')) { return $hwnd }
         }
     } 3
+}
+
+# 右クリックのメニューを開き、そのウィンドウを返す
+function Open-Menu($widget = (Get-Widget)) {
+    $before = [Win]::TopLevel($script:app.Id)
+    $r = Get-Rect $widget
+    Invoke-Mouse ($r.Left + 12) ([int](($r.Top + $r.Bottom) / 2)) 'Right'
+    Wait-Menu $before
 }
 
 # 起動直後はまだ中身が並んでいないので、通知領域ができるまで待つ
@@ -465,6 +470,19 @@ Send-Keys '{ESC}'
 Test-That 'Esc でメニューが閉じる' { $menu -and -not [Win]::IsWindowVisible($menu) }
 Test-That 'メニューを閉じると作業中のアプリに戻る' { [Win]::GetForegroundWindow() -eq $foreground } { [Win]::Describe([Win]::GetForegroundWindow()) }
 [void](Open-Menu)
+$menu = Open-Menu
+Test-That '続けて右クリックしても開く' $menu
+Send-Keys '{ESC}'
+Test-That 'Esc で閉じて、作業中のアプリに戻る' { $menu -and -not [Win]::IsWindowVisible($menu) -and [Win]::GetForegroundWindow() -eq $foreground }
+Open-Panel 'タイマー: 一時停止'
+$before = [Win]::TopLevel($app.Id)
+Invoke-Element (Get-Panel) '設定'
+$menu = Wait-Menu $before
+Save-Screen '07-panel-menu'
+Invoke-Notepad
+Test-That 'パネルのメニューを開いたままほかの場所を押すと、両方閉じる' {
+    $menu -and -not [Win]::IsWindowVisible($menu) -and -not (Get-Panel) }
+[void](Open-Menu)
 Send-Keys '{DOWN}{DOWN}{DOWN}{ENTER}'
 Test-That 'キーボードで選べる（横並び）' { (Get-Content $settingsPath) -contains 'SideBySide=True' }
 Save-Screen '08-side-by-side'
@@ -489,6 +507,31 @@ Save-Screen '10-start-menu'
 Test-That 'スタートメニューを開いても隠れない' { Test-WidgetOnTop $widget }
 Close-StartMenu
 Test-That 'スタートメニューを閉じても隠れない' { Test-WidgetOnTop }
+
+Write-Host 'スタートメニューを開いたままの操作'
+# スタートメニューが開いている間は、パネルの中を押すまでフォーカスを移せない
+Open-StartMenu
+Open-Panel 'タイマー: 一時停止' $widget
+Save-Screen '10-start-menu-panel'
+Test-That 'パネルを開ける' { Get-Panel }
+Close-StartMenu
+Test-That 'スタートメニューを閉じるとパネルも閉じる' { -not (Get-Panel) }
+Test-That '作業中のアプリに戻る' { [Win]::GetForegroundWindow() -eq $foreground }
+Open-StartMenu
+Open-Panel 'タイマー: 一時停止' $widget
+Invoke-Element (Get-Panel) '+1分'
+Test-That 'パネルの中を押すと、スタートメニューが閉じてそのまま使える' {
+    (Get-Panel) -and [Win]::GetForegroundWindow() -eq (Get-Panel) -and [Win]::Band($taskbar) -eq 1 }
+Send-Keys '{ESC}'
+Test-That 'Esc で閉じて、作業中のアプリに戻る' {
+    -not (Get-Panel) -and [Win]::GetForegroundWindow() -eq $foreground } { [Win]::Describe([Win]::GetForegroundWindow()) }
+Open-StartMenu
+$menu = Open-Menu $widget
+Save-Screen '10-start-menu-menu'
+Test-That 'メニューを開ける' $menu
+Test-That 'メニューがタスクバーに隠れない' { $menu -and (Get-Rect $menu).Bottom -le (Get-Rect $taskbar).Top }
+Close-StartMenu
+Test-That 'スタートメニューを閉じるとメニューも閉じる' { $menu -and -not [Win]::IsWindowVisible($menu) }
 
 Write-Host 'ドラッグ'
 $moved = Invoke-Drag -200
@@ -523,6 +566,14 @@ Invoke-Element $widget 'タイマー: 一時停止'
 Test-That 'そのまま操作できる' { Find-Element $widget 'タイマー: 再開' }
 Close-StartMenu
 Test-That 'スタートメニューを閉じると、また後ろに隠れる' { -not (Test-WidgetOnTop) }
+Open-StartMenu
+Open-Panel 'タイマー: 再開' $widget
+Invoke-Element (Get-Panel) '+1分'
+Save-Screen '12-fullscreen-panel'
+Send-Keys '{ESC}'
+Test-That 'パネルを使ったあとは、全画面のアプリに戻る' {
+    [Win]::ProcessOf([Win]::GetForegroundWindow()) -eq $fullscreen.Id -and -not (Get-Panel) -and -not (Test-WidgetOnTop) } {
+    [Win]::Describe([Win]::GetForegroundWindow()) }
 $fullscreen.Kill()
 Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen-closed'
@@ -628,8 +679,6 @@ function Restart-Explorer {
     Start-Sleep -Seconds 2
     $script:taskbar = Wait-Taskbar 10
     if (-not $taskbar) { Start-Process explorer.exe; $script:taskbar = Wait-Taskbar 20 }
-    # 「自動的に隠す」をやめたことが保存される前に終了させると、オンのまま再開するので、ここでもやめておく
-    [Win]::SetAutoHide($taskbar, $false)
     Stop-FirstRunScreen
     [void](Wait-Until { Test-WidgetOnTop } 10)
 }
@@ -669,6 +718,9 @@ Write-Host ("  計測中の CPU 時間: {0:0} ms / 10 秒、メモリ: {1:0} MB"
 Stop-App
 
 Write-Host 'スタートメニューが開いている間に起動する'
+# 「自動的に隠す」を一度でも使うと、Windows はスタートメニューを閉じても、ほかのウィンドウが押されるまで
+# タスクバーを元の階層に戻さないことがある。メモ帳を手前にしてから開けば、閉じたときに戻る
+Invoke-Notepad
 Open-StartMenu
 $app = Start-Process $Exe -PassThru
 Start-Sleep -Seconds 3
