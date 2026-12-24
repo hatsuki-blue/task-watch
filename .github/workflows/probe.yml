@@ -1,4 +1,4 @@
-# 一時的: ウィジェットの重なり順を調べる
+# 一時的: タスクバーが特別な階層に残る条件を調べる
 name: 調査
 on: push
 permissions:
@@ -8,11 +8,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+        variant: [full, full-again, hide, nohide, nodock, theme]
+    runs-on: windows-2022
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
       - run: dotnet build src/TaskWatch -c Release
-      - run: ./tests/probe.ps1 -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe
+      - run: ./tests/probe-$('${{ matrix.variant }}' -replace '-again').ps1 -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe -Output out
         shell: pwsh
+      - if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($file in Get-ChildItem out/2?-state.png) {
+            $image = [System.Drawing.Bitmap]::new([System.Drawing.Bitmap]::new($file.FullName), 960, 540)
+            $stream = [System.IO.MemoryStream]::new()
+            $image.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $text = [Convert]::ToBase64String($stream.ToArray())
+            Write-Host "@@FILE $($file.BaseName).jpg"
+            for ($i = 0; $i -lt $text.Length; $i += 8000) { Write-Host "@@DATA $($text.Substring($i, [Math]::Min(8000, $text.Length - $i)))" }
+          }
