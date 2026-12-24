@@ -1,4 +1,4 @@
-# 一時的: タスクバーが特別な階層に残る条件を調べる
+# 一時的: タスクバーが特別な階層に残る条件と、スタートメニューが開いているときのフォーカスを調べる
 name: 調査
 on: push
 permissions:
@@ -8,16 +8,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [focus]
-        os: [windows-2022, windows-2025]
         include:
-          - { script: dock, os: windows-2022 }
+          - { name: focus-2022, os: windows-2022, script: focus, options: '' }
+          - { name: focus-2025, os: windows-2025, script: focus, options: '' }
+          - { name: s1-same, os: windows-2022, script: stuck, options: '' }
+          - { name: s2-noapp, os: windows-2022, script: stuck, options: '-App 0' }
+          - { name: s3-nohide, os: windows-2022, script: stuck, options: '-AutoHide 0' }
+          - { name: s4-noapp-nohide, os: windows-2022, script: stuck, options: '-App 0 -AutoHide 0' }
+          - { name: s5-bottom, os: windows-2022, script: stuck, options: "-Edges '3,3,3'" }
+          - { name: s6-away, os: windows-2022, script: stuck, options: '-Away 1' }
+          - { name: s7-nostart, os: windows-2022, script: stuck, options: '-Start 0' }
+          - { name: s8-noapp-bottom, os: windows-2022, script: stuck, options: "-App 0 -Edges '3,3,3'" }
+    name: probe (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
       - run: dotnet build src/TaskWatch -c Release
-      - run: '& "./tests/probe-${{ matrix.script }}.ps1" -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe -Output out'
+      - run: ./tests/probe-${{ matrix.script }}.ps1 -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe -Output out ${{ matrix.options }}
         shell: pwsh
       - if: always()
         shell: pwsh
