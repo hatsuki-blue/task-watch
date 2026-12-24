@@ -628,6 +628,8 @@ function Restart-Explorer {
     Start-Sleep -Seconds 2
     $script:taskbar = Wait-Taskbar 10
     if (-not $taskbar) { Start-Process explorer.exe; $script:taskbar = Wait-Taskbar 20 }
+    # 「自動的に隠す」をやめたことが保存される前に終了させると、オンのまま再開するので、ここでもやめておく
+    [Win]::SetAutoHide($taskbar, $false)
     Stop-FirstRunScreen
     [void](Wait-Until { Test-WidgetOnTop } 10)
 }
