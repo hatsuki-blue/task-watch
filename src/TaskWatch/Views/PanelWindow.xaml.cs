@@ -61,19 +61,18 @@ public partial class PanelWindow : Window
     internal void Open(TaskbarInfo taskbar, PixelRect target, CellViewModel tab)
     {
         bool wasVisible = IsVisible;
-        if (!wasVisible)
-        {
-            _previousWindow = Native.GetForegroundWindow();
-            // ウィジェットからフォーカスを引き継ぐときは、閉じたあとにどこへ戻すかを Windows に任せる
-            if (Native.IsOwnWindow(_previousWindow)) _previousWindow = IntPtr.Zero;
-        }
+        if (!wasVisible) _previousWindow = Native.GetForegroundWindow();
         (tab == _timer ? TimerTab : StopwatchTab).IsChecked = true;
         Place(taskbar, target);
         Show();
-        Experiment.BeforeActivate(new WindowInteropHelper(this).Handle);
         Activate();
         UpdateLayout();
-        if (tab == _timer && _timer.IsEditable) Editor.FocusMinutes();
+
+        // スタートメニューが開いている間は、パネルの中を押すまでフォーカスを移せない。
+        // 閉じたときにスタートメニューへ戻さないようにし、入力できるように見せることもしない
+        bool hasFocus = Native.GetForegroundWindow() == new WindowInteropHelper(this).Handle;
+        if (!hasFocus) _previousWindow = IntPtr.Zero;
+        if (hasFocus && tab == _timer && _timer.IsEditable) Editor.FocusMinutes();
         else Root.Focus();
 
         if (!wasVisible && SystemParameters.ClientAreaAnimation) PlayOpenAnimation();

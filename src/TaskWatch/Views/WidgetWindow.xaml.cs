@@ -93,7 +93,6 @@ public partial class WidgetWindow : Window
         // 隠している間に重なり順の階層が変わるとタスクバーに置いていかれるので、ウィンドウは表示したまま透明にする
         Opacity = taskbar.IsHidden ? 0 : 1;
         StayInFrontOfTaskbar();
-        if (Experiment.Mode is 1 or 2 or 3) Experiment.SetNoActivate(_handle, !taskbar.IsRaised || Experiment.Mode != 2);
     }
 
     /// <summary>画面上での区画の位置を調べる。その区画が表示されていなければウィジェット全体の位置を返す。</summary>
@@ -124,39 +123,11 @@ public partial class WidgetWindow : Window
         Dispatcher.BeginInvoke(new Action(UpdateBounds), DispatcherPriority.Loaded);
     }
 
-    private IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private static IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (message != Native.WM_MOUSEACTIVATE) return IntPtr.Zero;
         handled = true;
-        int mouseMessage = (int)((long)lParam >> 16) & 0xFFFF;
-        if (!TakesFocus(mouseMessage)) return (IntPtr)Native.MA_NOACTIVATE;
-        if (Experiment.Mode is 1 or 3) Experiment.SetNoActivate(_handle, false);
-        if (Experiment.Mode is 3) Native.SetForegroundWindow(_handle);
-        return (IntPtr)(Experiment.Mode is 1 or 2 ? Native.MA_ACTIVATE : Native.MA_NOACTIVATE);
-    }
-
-    /// <summary>
-    /// 押されたときにフォーカスを受け取るか。普段は受け取らないが、スタートメニューが開いている間は、
-    /// クリックでフォーカスが移らないかぎりスタートメニューが閉じず、操作パネルやメニューにもフォーカスを移せない。
-    /// そこで、それらを開くときだけは受け取る。
-    /// </summary>
-    private bool TakesFocus(int mouseMessage)
-    {
-        if (!_taskbar.IsRaised || Native.IsOwnWindow(Native.GetForegroundWindow())) return false;
-        if (mouseMessage == Native.WM_RBUTTONDOWN) return true;
-        bool stopsAlarm = _timer.IsFinished && TimerCell.IsMouseOver;
-        return !stopsAlarm && !IsMouseOverButton();
-    }
-
-    private static bool IsMouseOverButton()
-    {
-        var element = Mouse.DirectlyOver as DependencyObject;
-        while (element != null && element is not ButtonBase)
-        {
-            // 時間の文字（Run）は Visual ではないので、論理ツリーをたどる
-            element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
-        }
-        return element != null;
+        return (IntPtr)Native.MA_NOACTIVATE;
     }
 
     private void UpdateBounds()

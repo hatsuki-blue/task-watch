@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using TaskWatch.Core;
 
@@ -24,10 +23,8 @@ internal static class Native
 
     public const int WM_MOUSEACTIVATE = 0x0021;
     public const int WM_CONTEXTMENU = 0x007B;
-    public const int WM_RBUTTONDOWN = 0x0204;
     public const int WM_USER = 0x0400;
     public const int WM_APP = 0x8000;
-    public const int MA_ACTIVATE = 1;
     public const int MA_NOACTIVATE = 3;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -97,12 +94,8 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
-    /// <summary>このアプリのウィンドウか。</summary>
-    public static bool IsOwnWindow(IntPtr hwnd)
-    {
-        GetWindowThreadProcessId(hwnd, out uint processId);
-        return processId == Process.GetCurrentProcess().Id;
-    }
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentProcessId();
 
     // ---- モニター ----
 

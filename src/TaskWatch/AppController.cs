@@ -25,6 +25,9 @@ internal sealed class AppController : IDisposable
     private readonly DispatcherTimer _refreshTimer = new(DispatcherPriority.Normal);
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private WidgetWindow? _widget;
+    private ContextMenu? _menu;
+    private IntPtr _windowBeforeMenu;
+    private bool _wasRaised;
 
     public AppController()
     {
@@ -99,6 +102,20 @@ internal sealed class AppController : IDisposable
         // スタートメニューが開いている間は、タスクバーをウィジェットの所有者にできないので、閉じるまで待つ
         if (_widget == null && !taskbar.IsRaised) CreateWidget(taskbar);
         _widget?.Follow(taskbar);
+
+        // スタートメニューが開いている間に出したパネルやメニューには、フォーカスを移せない。
+        // ほかの場所を押しても閉じないので、スタートメニューと一緒に閉じる
+        if (_wasRaised && !taskbar.IsRaised) CloseUnfocused();
+        _wasRaised = taskbar.IsRaised;
+    }
+
+    /// <summary>フォーカスがほかのアプリにあれば、開いたままになっているパネルとメニューを閉じる。</summary>
+    private void CloseUnfocused()
+    {
+        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint processId);
+        if (processId == Native.GetCurrentProcessId()) return;
+        _panel.Hide();
+        if (_menu != null) _menu.IsOpen = false;
     }
 
     private void CreateWidget(TaskbarInfo taskbar)
@@ -199,26 +216,25 @@ internal sealed class AppController : IDisposable
         exit.Click += (_, _) => Application.Current.Shutdown();
         menu.Items.Add(exit);
 
-        if (target is Button)
-        {
-            menu.PlacementTarget = target;
-            menu.Placement = PlacementMode.Bottom;
-        }
-        else
-        {
-            menu.PlacementTarget = _widget;
-            menu.Placement = PlacementMode.MousePoint;
-        }
+        // スタートメニューが開いている間はタスクバーのほうが手前になるので、ウィジェットからはタスクバーの外側に出す
+        menu.PlacementTarget = target ?? _widget;
+        menu.Placement = target == null ? PlacementMode.MousePoint
+            : target == _widget ? PlacementMode.Top
+            : PlacementMode.Bottom;
 
         // 手前のアプリになっておかないと、ほかの場所をクリックしてもメニューが閉じず、キーボードでも選べない。
         // 開いたあとにフォーカスを動かすとメニューが閉じてしまうので、必ず開く前に行う
-        var previousWindow = Native.GetForegroundWindow();
+        if (_menu == null) _windowBeforeMenu = Native.GetForegroundWindow();
         if (!_panel.IsActive) Native.SetForegroundWindow(_tray.WindowHandle);
         _panel.KeepsOpen = true;
+        _menu = menu;
         menu.Closed += (_, _) =>
         {
+            if (_menu != menu) return; // 閉じる動きの途中で、もう一度開かれた
+            _menu = null;
             _panel.KeepsOpen = false;
-            if (Native.GetForegroundWindow() == _tray.WindowHandle) Native.SetForegroundWindow(previousWindow);
+            if (Native.GetForegroundWindow() == _tray.WindowHandle) Native.SetForegroundWindow(_windowBeforeMenu);
+            CloseUnfocused(); // ほかの場所を押して閉じたときは、パネルも閉じる
         };
         menu.IsOpen = true;
 
