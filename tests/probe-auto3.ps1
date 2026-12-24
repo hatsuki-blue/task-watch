@@ -479,40 +479,45 @@ function Show-Bar {
 function Start-Menu2 { Send-Keys '^{ESC}'; Start-Sleep -Milliseconds 1300 }
 
 
+
 $bar0 = Get-Rect $taskbar
+function Leave { [void][Win]::SetCursorPos(700, 400); [Win]::mouse_event(1, 1, 1, 0, [IntPtr]::Zero) } # 押さずに離れる
+Section 'スタートメニューが開いているときに右クリック（自動的に隠すはオフ）'
+$widget = Get-Widget
+$r = Get-Rect $widget
+Start-Menu2; Write-State '開いて'
+Invoke-Mouse ($r.Left + 12) ([int](($r.Top + $r.Bottom) / 2)) 'Right'
+Start-Sleep -Milliseconds 1500; Write-State '右クリックして'
+Save-Screen '20-state'
+Send-Keys '{ESC}'; Start-Sleep -Milliseconds 800; Write-State 'メニューを閉じて'
+Start-Menu2
+Invoke-Mouse ($r.Left + 40) ($r.Top + 12)
+Start-Sleep -Milliseconds 1500; Write-State '時間を押して'
+Save-Screen '21-state'
+Send-Keys '{ESC}'; Start-Sleep -Milliseconds 800; Write-State 'パネルを閉じて'
+
 [Win]::SetAutoHide($taskbar, $true); Start-Sleep -Milliseconds 1500
-Section 'スタートメニューを閉じても、マウスがタスクバーの上にある間に起動'
+Section 'スタートメニューを閉じても、マウスがタスクバーの上にある間に起動し、押さずに離れる'
 Stop-App
 Invoke-Notepad; Show-Bar; Write-State '端に寄せて出して'
-Start-Menu2; Write-State '開いて'
-Send-Keys '{ESC}'; Start-Sleep -Milliseconds 1000; Write-State '閉じて'
+Start-Menu2; Send-Keys '{ESC}'; Start-Sleep -Milliseconds 1000; Write-State '開いて閉じて'
 $app = Start-Process $Exe -PassThru; Start-Sleep -Seconds 4; Write-State '起動して4秒'
-Save-Screen '20-state'
+Leave; Watch '離れて'; Start-Sleep -Seconds 5; Write-State '離れて8秒'
+Show-Bar; Write-State '端に寄せて出して'
+Save-Screen '22-state'
+Leave; Watch '離れて'
+Show-Bar; Write-State 'もう一度、端に寄せて出して'
+Leave; Watch '離れて'
+Section '同じ状態で、離れてから起動'
+Stop-App
+Show-Bar; Start-Menu2; Send-Keys '{ESC}'; Start-Sleep -Milliseconds 1000; Write-State '開いて閉じて'
+Leave; Watch '離れて'
+$app = Start-Process $Exe -PassThru; Start-Sleep -Seconds 4; Write-State '起動して4秒'
+Show-Bar; Write-State '端に寄せて出して'
+Save-Screen '23-state'
+Leave; Watch '離れて'
 Invoke-Notepad; Watch 'メモ帳を押して'
 Show-Bar; Write-State '端に寄せて出して'
-Save-Screen '21-state'
-
-Section 'マウスがタスクバーの上にある間の操作'
-$widget = Get-Widget
-$timerButton = (Find-Element $widget 'タイマー: 開始').Current.BoundingRectangle
-Start-Menu2; Send-Keys '{ESC}'; Start-Sleep -Milliseconds 1000; Write-State '開いて閉じて'
-Invoke-Mouse ([int]($timerButton.X + $timerButton.Width / 2)) ([int]($timerButton.Y + $timerButton.Height / 2))
-Start-Sleep -Milliseconds 1200; Write-State '開始を押して'
-Save-Screen '22-state'
-$r = Get-Rect $widget
-Invoke-Mouse ($r.Left + 12) ([int](($r.Top + $r.Bottom) / 2)) 'Right'
-Start-Sleep -Milliseconds 1000; Write-State '右クリックして'
-Save-Screen '23-state'
-[void][Win]::SetCursorPos($r.Left + 40, $bar0.Top - 60); [Win]::mouse_event(1, 1, 1, 0, [IntPtr]::Zero)
-Start-Sleep -Milliseconds 2000; Write-State 'メニューの上に動かして'
 Save-Screen '24-state'
-Send-Keys '{ESC}'; Start-Sleep -Milliseconds 800; Write-State 'メニューを閉じて'
-Show-Bar; Start-Menu2; Send-Keys '{ESC}'; Start-Sleep -Milliseconds 1000; Write-State 'もう一度、開いて閉じて'
-Invoke-Mouse ($r.Left + 40) ($r.Top + 12)
-Start-Sleep -Milliseconds 1200; Write-State '時間を押して'
-Save-Screen '25-state'
-Write-Host "@@P パネル: $([Win]::Describe((Get-Panel)))"
-Send-Keys '{ESC}'; Watch 'パネルを閉じて'
-Invoke-Notepad; Watch 'メモ帳を押して'
 [Win]::SetAutoHide($taskbar, $false); Start-Sleep -Milliseconds 1500; Write-State 'オフに戻して'
 Stop-App
