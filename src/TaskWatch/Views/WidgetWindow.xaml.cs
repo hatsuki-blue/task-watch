@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -24,8 +25,7 @@ public enum CellLayout
 
 /// <summary>
 /// タスクバーに重ねて表示するウィンドウ。
-/// タスクバーを所有者にすることで、常にタスクバーのすぐ手前に表示される。
-/// 全画面のアプリを使っているときは、タスクバーと一緒に後ろへ隠れる。
+/// タスクバーを所有者にすることで、タスクバーが押されても後ろに回らないようにしている。
 /// </summary>
 public partial class WidgetWindow : Window
 {
@@ -91,8 +91,14 @@ public partial class WidgetWindow : Window
         _taskbar = taskbar;
         UpdateBounds();
 
-        var visibility = taskbar.IsHidden ? Visibility.Hidden : Visibility.Visible;
+        var visibility = taskbar.IsVisible ? Visibility.Visible : Visibility.Hidden;
         if (Visibility != visibility) Visibility = visibility;
+        // 全画面のアプリが閉じると、Explorer はタスクバーだけを最前面に戻すので、その手前に出し直す
+        if (taskbar.IsVisible && !IsAboveTaskbar())
+        {
+            Native.SetWindowPos(_handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
+        }
     }
 
     /// <summary>画面上での区画の位置を調べる。その区画が表示されていなければウィジェット全体の位置を返す。</summary>
@@ -165,6 +171,17 @@ public partial class WidgetWindow : Window
         Cells.UpdateLayout();
     }
 
+    private bool IsAboveTaskbar()
+    {
+        IntPtr first = IntPtr.Zero;
+        Native.EnumWindows((hwnd, _) =>
+        {
+            if (hwnd == _handle || hwnd == TaskbarHandle) first = hwnd;
+            return first == IntPtr.Zero; // 先に見つかったほうが手前にある
+        }, IntPtr.Zero);
+        return first == _handle;
+    }
+
     private PixelRect GetBounds() =>
         Native.GetWindowRect(_handle, out var rect) ? rect.ToPixelRect() : default;
 
@@ -173,6 +190,16 @@ public partial class WidgetWindow : Window
         if (bounds.Equals(GetBounds())) return;
         Native.SetWindowPos(_handle, IntPtr.Zero, bounds.Left, bounds.Top, bounds.Width, bounds.Height,
             Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+    }
+
+    /// <summary>説明の吹き出しを、もう片方の区画に重ならないようウィジェットの外側に出す。</summary>
+    private void OnToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        var element = (UIElement)sender;
+        ToolTipService.SetPlacementTarget(element, this);
+        ToolTipService.SetPlacement(element, PlacementMode.Top);
+        ToolTipService.SetHorizontalOffset(element, element.TranslatePoint(default, this).X);
+        ToolTipService.SetVerticalOffset(element, -4);
     }
 
     private void OnTimeMouseDown(object sender, MouseButtonEventArgs e)

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
 GitHub Actions の Windows で実行するためのスクリプト。操作のたびに画面を撮って Output に保存する。
-設定ファイルの書き換え、Explorer の再起動、配色の変更などを行うので、普段使っている PC では実行しないこと。
+設定ファイルの書き換え、Explorer の再起動、配色や解像度の変更などを行うので、普段使っている PC では実行しないこと。
 #>
 param(
     [Parameter(Mandatory)] [string] $Exe,
@@ -31,6 +31,15 @@ public static class Win
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct APPBARDATA {
         public int Size; public IntPtr Window; public uint Callback; public uint Edge; public RECT Rect; public IntPtr Param; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct DEVMODE {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+        public short SpecVersion, DriverVersion, Size, DriverExtra;
+        public int Fields, PositionX, PositionY, Orientation, FixedOutput;
+        public short Color, Duplex, YResolution, TTOption, Collate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+        public short LogPixels;
+        public int BitsPerPel, PelsWidth, PelsHeight, DisplayFlags, DisplayFrequency;
+        public int ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight; }
     delegate bool EnumProc(IntPtr hwnd, IntPtr param);
 
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
@@ -39,6 +48,7 @@ public static class Win
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -49,6 +59,9 @@ public static class Win
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr param);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr param);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE mode, int flags);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
     [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(
         IntPtr hwnd, uint message, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
@@ -77,10 +90,31 @@ public static class Win
         return list;
     }
 
-    public static uint ProcessAt(int x, int y)
+    public static IntPtr At(int x, int y) { return WindowFromPoint(new POINT { X = x, Y = y }); }
+
+    public static uint ProcessOf(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd, out pid); return pid; }
+
+    // 2 つのウィンドウのうち、手前にあるほう
+    public static IntPtr Frontmost(IntPtr a, IntPtr b)
     {
-        uint pid; GetWindowThreadProcessId(WindowFromPoint(new POINT { X = x, Y = y }), out pid); return pid;
+        IntPtr first = IntPtr.Zero;
+        EnumWindows((h, p) => { if (h == a || h == b) first = h; return first == IntPtr.Zero; }, IntPtr.Zero);
+        return first;
     }
+
+    public static bool SetResolution(int width, int height)
+    {
+        var mode = new DEVMODE();
+        mode.Size = (short)Marshal.SizeOf(mode);
+        EnumDisplaySettings(null, -1, ref mode);
+        mode.PelsWidth = width;
+        mode.PelsHeight = height;
+        mode.Fields = 0x80000 | 0x100000;
+        return ChangeDisplaySettings(ref mode, 0) == 0;
+    }
+
+    // 拡大率を、推奨値から数えた段階（1 段階 25%）で変える
+    public static bool SetScale(int steps) { return SystemParametersInfo(0x9F, (uint)steps, IntPtr.Zero, 1); }
 
     public static void SetAutoHide(IntPtr taskbar, bool on)
     {
@@ -91,11 +125,13 @@ public static class Win
 }
 '@
 [void][Win]::SetProcessDpiAwarenessContext([IntPtr]-4)
+$isWindows10 = [Environment]::OSVersion.Version.Build -lt 22000
 
 # ---- 補助 ----
 
 function Save-Screen([string] $name) {
-    $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bounds = Get-Rect ([Win]::GetDesktopWindow())
+    $bounds = [System.Drawing.Rectangle]::FromLTRB($bounds.Left, $bounds.Top, $bounds.Right, $bounds.Bottom)
     $image = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
     $graphics = [System.Drawing.Graphics]::FromImage($image)
     $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -130,8 +166,10 @@ function Get-Rect($hwnd) {
 }
 
 function Start-App {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $script:app = Start-Process $Exe -PassThru
-    [void](Wait-Until { Get-Widget })
+    [void](Wait-Until { Get-Widget } 60)
+    Write-Host "  起動から表示まで: $($watch.ElapsedMilliseconds) ms"
     Start-Sleep -Milliseconds 700
 }
 
@@ -184,6 +222,11 @@ function Invoke-Element($window, [string] $name, [string] $button = 'Left') {
     Invoke-Mouse ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)) $button
 }
 
+function Invoke-Wheel([int] $notches) {
+    [Win]::mouse_event(0x800, 0, 0, 120 * $notches, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+}
+
 # ウィジェットの時間の部分（ボタンの左側）を押す
 function Invoke-Time([string] $button) {
     $element = Wait-Until { Find-Element (Get-Widget) $button } 3
@@ -209,13 +252,51 @@ function Open-Menu {
     } 3
 }
 
-function Get-Taskbar { [Win]::FindWindow('Shell_TrayWnd', $null) }
+# 起動直後はまだ中身が並んでいないので、通知領域ができるまで待つ
+function Wait-Taskbar([double] $seconds) {
+    Wait-Until {
+        $h = [Win]::FindWindow('Shell_TrayWnd', $null)
+        $tray = [Win]::FindWindowEx($h, [IntPtr]::Zero, 'TrayNotifyWnd', $null)
+        $r = Get-Rect $tray
+        if ($h -ne [IntPtr]::Zero -and $r.Right -gt $r.Left) { $h }
+    } $seconds
+}
 
+# ウィジェットの真ん中を押したときに、ウィジェットに届くか
 function Test-WidgetOnTop {
     $widget = Get-Widget
     if (-not $widget) { return $false }
     $r = Get-Rect $widget
-    [Win]::ProcessAt([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) -eq $script:app.Id
+    [Win]::ProcessOf([Win]::At([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2))) -eq $script:app.Id
+}
+
+function Test-WidgetFollowsTaskbar {
+    $widget = Get-Widget
+    if (-not $widget) { return $false }
+    $r = Get-Rect $widget
+    $bar = Get-Rect $taskbar
+    $r.Left -ge $bar.Left -and $r.Top -ge $bar.Top -and $r.Right -le $bar.Right -and $r.Bottom -le $bar.Bottom -and
+        ($r.Bottom - $r.Top -eq $bar.Bottom - $bar.Top -or $r.Right - $r.Left -eq $bar.Right - $bar.Left)
+}
+
+# サインイン直後の「プライバシー設定の選択」が全画面で残っていたら閉じる
+function Close-FirstRunScreen {
+    foreach ($i in 1..15) {
+        $window = [Win]::GetForegroundWindow()
+        $process = Get-Process -Id ([Win]::ProcessOf($window)) -ErrorAction Ignore
+        if ($process.ProcessName -notin 'WWAHost', 'CloudExperienceHost', 'UserOOBEBroker') { return }
+        $button = Find-Element $window 'Accept'
+        if (-not $button) { $button = Find-Element $window 'Next' }
+        if ($button) {
+            $r = $button.Current.BoundingRectangle
+            Write-Host "初期設定の画面: $($process.ProcessName)「$($button.Current.Name)」を押す $r"
+            Invoke-Mouse ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+        }
+        Start-Sleep -Seconds 2
+    }
+    Write-Host "初期設定の画面を終了させる: $($process.ProcessName)"
+    $process.Kill()
+    Start-Sleep -Seconds 3
 }
 
 # 想定外のエラーで止まっても、手がかりを残す
@@ -230,8 +311,12 @@ trap {
 # ---- 確認 ----
 
 Write-Host "Windows: $([Environment]::OSVersion.VersionString) / $((Get-CimInstance Win32_OperatingSystem).Caption)"
-Write-Host "画面: $([System.Windows.Forms.SystemInformation]::VirtualScreen)"
-$taskbar = Wait-Until { $h = Get-Taskbar; if ($h -ne [IntPtr]::Zero) { $h } } 30
+Close-FirstRunScreen
+Write-Host "解像度の変更: $([Win]::SetResolution(1920, 1080))"
+Start-Sleep -Seconds 3
+$screen = Get-Rect ([Win]::GetDesktopWindow())
+Write-Host "画面: $($screen.Right) x $($screen.Bottom)"
+$taskbar = Wait-Taskbar 60
 Write-Host "タスクバー: $([Win]::Describe($taskbar)) dpi=$([Win]::GetDpiForWindow($taskbar))"
 [Win]::Children($taskbar) | ForEach-Object { Write-Host "    $([Win]::Describe($_))" }
 Save-Screen '00-before'
@@ -250,7 +335,7 @@ Test-That 'ウィジェットが表示される' ([bool]$widget) $(if ($widget) 
 Test-That 'タスクバーより手前にある' (Test-WidgetOnTop)
 $bar = Get-Rect $taskbar
 $r = Get-Rect $widget
-Test-That 'タスクバーの中に収まっている' ($r.Top -eq $bar.Top -and $r.Bottom -eq $bar.Bottom -and $r.Left -ge $bar.Left -and $r.Right -le $bar.Right)
+Test-That 'タスクバーの中に収まっている' (Test-WidgetFollowsTaskbar)
 $tray = [Win]::FindWindowEx($taskbar, [IntPtr]::Zero, 'TrayNotifyWnd', $null)
 Test-That '通知領域のすぐ左にある' ($r.Right -eq (Get-Rect $tray).Left)
 Test-That '初回はパネルが開く' ([bool](Get-Panel))
@@ -260,6 +345,11 @@ Test-That 'Esc でパネルが閉じる' (-not (Get-Panel))
 Test-That '閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
 
 Write-Host 'タスクバー上での操作'
+[void][Win]::SetCursorPos($r.Left + 30, $r.Top + 14)
+Invoke-Wheel 2
+Test-That 'ホイールで 1 分ずつ増える' ((Get-Texts (Get-Widget)) -contains '07:00') ((Get-Texts (Get-Widget)) -join ' ')
+Invoke-Wheel -2
+Test-That 'ホイールで 1 分ずつ減る' ((Get-Texts (Get-Widget)) -contains '05:00') ((Get-Texts (Get-Widget)) -join ' ')
 Invoke-Element (Get-Widget) 'タイマー: 開始'
 Test-That 'タイマーが始まる' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
 Invoke-Element (Get-Widget) 'ストップウォッチ: 開始'
@@ -277,6 +367,11 @@ Invoke-Time 'ストップウォッチ: 一時停止'
 Start-Sleep -Milliseconds 400
 Test-That '時間を押すとパネルが開く' ([bool](Get-Panel))
 Save-Screen '04-stopwatch-panel'
+Set-Clipboard 'なし'
+Invoke-Element (Get-Panel) 'ラップをコピー'
+Start-Sleep -Milliseconds 300
+$clipboard = @(Get-Clipboard)
+Test-That 'ラップをコピーできる' ($clipboard.Count -ge 3 -and $clipboard[1] -match '^\d+\t[\d:.]+\t[\d:.]+$') ($clipboard -join ' / ')
 Invoke-Time 'タイマー: 一時停止'
 Start-Sleep -Milliseconds 400
 Save-Screen '05-timer-panel'
@@ -300,11 +395,11 @@ $menu = Open-Menu
 Test-That '右クリックでメニューが開く' ([bool]$menu)
 Save-Screen '07-menu'
 Invoke-Mouse 200 200
-Test-That 'ほかの場所を押すとメニューが閉じる' (-not [Win]::IsWindowVisible($menu) -and [bool](Get-Widget))
+Test-That 'ほかの場所を押すとメニューが閉じる' ($menu -and -not [Win]::IsWindowVisible($menu) -and [bool](Get-Widget))
 $menu = Open-Menu
 Test-That 'もう一度開ける' ([bool]$menu)
 Send-Keys '{ESC}'
-Test-That 'Esc でメニューが閉じる' (-not [Win]::IsWindowVisible($menu))
+Test-That 'Esc でメニューが閉じる' ($menu -and -not [Win]::IsWindowVisible($menu))
 Test-That 'メニューを閉じると作業中のアプリに戻る' ([Win]::GetForegroundWindow() -eq $foreground) ([Win]::Describe([Win]::GetForegroundWindow()))
 [void](Open-Menu)
 Send-Keys '{DOWN}{DOWN}{DOWN}{ENTER}'
@@ -313,6 +408,12 @@ $wide = Get-Rect (Get-Widget)
 Test-That 'キーボードで選べる（横並び）' ((Get-Content $settingsPath) -contains 'SideBySide=True') "幅 $($wide.Right - $wide.Left)"
 [void](Open-Menu)
 Send-Keys '{DOWN}{DOWN}{DOWN}{ENTER}'
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+Invoke-Element (Open-Menu) 'サインイン時に自動で起動'
+$command = (Get-ItemProperty $run -ErrorAction Ignore).TaskWatch
+Test-That '自動起動を登録できる' ($command -eq "`"$Exe`"") $command
+Invoke-Element (Open-Menu) 'サインイン時に自動で起動'
+Test-That '自動起動をやめられる' ($null -eq (Get-ItemProperty $run -ErrorAction Ignore).TaskWatch)
 
 Write-Host 'タスクバーとの重なり'
 $r = Get-Rect (Get-Widget)
@@ -323,7 +424,7 @@ Test-That 'タスクバーを押しても隠れない' (Test-WidgetOnTop)
 Send-Keys '^{ESC}'
 Start-Sleep -Milliseconds 1500
 Save-Screen '10-start-menu'
-Test-That 'スタートメニューを開いても隠れない' (Test-WidgetOnTop)
+Test-That 'スタートメニューを開いてもタスクバーの手前にある' ([Win]::Frontmost((Get-Widget), $taskbar) -eq (Get-Widget))
 Send-Keys '{ESC}'
 Start-Sleep -Milliseconds 800
 
@@ -351,13 +452,14 @@ $form.BackColor = 'DarkSlateGray'
 $form.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 [void]$form.ShowDialog()
 '@
-$covered = Wait-Until { [Win]::ProcessAt(300, 300) -eq $fullscreen.Id } 15
+$covered = Wait-Until { [Win]::ProcessOf([Win]::At(300, 300)) -eq $fullscreen.Id } 15
 Invoke-Mouse 300 300
 Start-Sleep -Milliseconds 1500
 Save-Screen '12-fullscreen'
-Test-That '全画面のアプリの上には出ない' ($covered -and -not (Test-WidgetOnTop))
+Test-That '全画面のアプリの上には出ない' ($covered -and -not (Get-Widget))
 $fullscreen.Kill()
 Start-Sleep -Milliseconds 1500
+Save-Screen '12-fullscreen-closed'
 Test-That '全画面をやめると戻る' (Test-WidgetOnTop)
 
 Write-Host '明るい配色'
@@ -374,11 +476,25 @@ Start-Sleep -Milliseconds 400
 Save-Screen '13-other-theme'
 Send-Keys '{ESC}'
 
+Write-Host '拡大率 150%'
+$dpi = [Win]::GetDpiForWindow($taskbar)
+Write-Host "  変更: $([Win]::SetScale(2))"
+Start-Sleep -Seconds 4
+Invoke-Time 'タイマー: 一時停止'
+Start-Sleep -Milliseconds 400
+Save-Screen '14-scaled'
+Test-That '拡大率に合わせて表示し直す' ([Win]::GetDpiForWindow($taskbar) -gt $dpi -and (Test-WidgetFollowsTaskbar)) "$dpi → $([Win]::GetDpiForWindow($taskbar)) $([Win]::Describe((Get-Widget)))"
+Send-Keys '{ESC}'
+[void][Win]::SetScale(0)
+Start-Sleep -Seconds 4
+Test-That '拡大率を戻しても合っている' ([Win]::GetDpiForWindow($taskbar) -eq $dpi -and (Test-WidgetFollowsTaskbar)) ([Win]::Describe((Get-Widget)))
+
 Write-Host '自動的に隠す'
+$bar = Get-Rect $taskbar
 [Win]::SetAutoHide($taskbar, $true)
 Invoke-Mouse 200 200
 Start-Sleep -Milliseconds 2500
-Save-Screen '14-auto-hidden'
+Save-Screen '15-auto-hidden'
 Test-That 'タスクバーと一緒に隠れる' (-not (Get-Widget)) $(if (Get-Widget) { [Win]::Describe((Get-Widget)) })
 [void][Win]::SetCursorPos([int]($bar.Right / 2), $bar.Bottom - 1)
 [Win]::mouse_event(1, 1, 5, 0, [IntPtr]::Zero) # 実際の移動として伝わるようにする
@@ -391,16 +507,34 @@ Test-That 'タスクバーと一緒に出てくる' ($r -and $r.Top -eq $bar2.To
 Start-Sleep -Milliseconds 1500
 
 Write-Host 'Explorer の再起動'
-Get-Process explorer -ErrorAction Ignore | Stop-Process -Force
-Start-Sleep -Seconds 2
-$newTaskbar = Wait-Until { $h = Get-Taskbar; if ($h -ne [IntPtr]::Zero -and $h -ne $taskbar) { $h } } 10
-if (-not $newTaskbar) { Start-Process explorer.exe; $newTaskbar = Wait-Until { $h = Get-Taskbar; if ($h -ne [IntPtr]::Zero) { $h } } 20 }
-[void](Wait-Until { Test-WidgetOnTop } 10)
-Start-Sleep -Milliseconds 1500
+function Restart-Explorer {
+    Get-Process explorer -ErrorAction Ignore | Stop-Process -Force
+    Start-Sleep -Seconds 2
+    $script:taskbar = Wait-Taskbar 10
+    if (-not $taskbar) { Start-Process explorer.exe; $script:taskbar = Wait-Taskbar 20 }
+    [void](Wait-Until { Test-WidgetOnTop } 10)
+    Start-Sleep -Milliseconds 1500
+}
+Restart-Explorer
 Save-Screen '16-explorer-restarted'
-Test-That '再起動後のタスクバーにも表示される' (Test-WidgetOnTop)
+Test-That '再起動後のタスクバーにも表示される' ((Test-WidgetOnTop) -and (Test-WidgetFollowsTaskbar))
 Test-That 'タイマーは動き続けている' ([bool](Find-Element (Get-Widget) 'タイマー: 一時停止'))
-$taskbar = $newTaskbar
+
+if ($isWindows10) {
+    Write-Host '縦置きのタスクバー（Windows 10 のみ）'
+    $rects = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+    $settings = (Get-ItemProperty $rects).Settings
+    foreach ($edge in 0, 1, 3) { # 左、上、下
+        $settings[12] = $edge
+        Set-ItemProperty $rects Settings $settings
+        Restart-Explorer
+        Invoke-Time 'タイマー: 一時停止'
+        Start-Sleep -Milliseconds 500
+        Save-Screen "16-edge-$edge"
+        Test-That "端が変わっても合っている ($edge)" ((Test-WidgetFollowsTaskbar) -and (Get-Panel)) "$([Win]::Describe($taskbar)) / $([Win]::Describe((Get-Widget)))"
+        Send-Keys '{ESC}'
+    }
+}
 
 Write-Host '二重起動'
 $second = Start-Process $Exe -PassThru
@@ -431,6 +565,8 @@ Test-That '時間切れになる' ([bool]$stop)
 foreach ($i in 1..4) { Save-Screen "17-finished-$i"; Start-Sleep -Milliseconds 300 }
 Invoke-Time 'タイマー: 停止'
 Test-That '点滅中に時間を押すと止まる' ([bool](Find-Element (Get-Widget) 'タイマー: 開始'))
+Start-Sleep -Milliseconds 1000
+Save-Screen '18-stopped'
 
 Write-Host '終了'
 Invoke-Element (Open-Menu) 'Task Watch を終了'

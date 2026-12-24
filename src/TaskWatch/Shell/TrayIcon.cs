@@ -16,6 +16,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly int _taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
     private readonly IntPtr _smallIcon = LoadAppIcon(Native.SM_CXSMICON);
     private readonly IntPtr _largeIcon = LoadAppIcon(Native.SM_CXICON);
+    private bool _hasNotification;
 
     public TrayIcon(string tip)
     {
@@ -44,6 +45,16 @@ internal sealed class TrayIcon : IDisposable
         data.Info = text;
         data.InfoFlags = Native.NIIF_USER | Native.NIIF_LARGE_ICON | Native.NIIF_NOSOUND;
         data.BalloonIcon = _largeIcon;
+        Native.Shell_NotifyIcon(Native.NIM_MODIFY, ref data);
+        _hasNotification = true;
+    }
+
+    /// <summary>出した通知がまだ画面に残っていれば消す。</summary>
+    public void ClearNotification()
+    {
+        if (!_hasNotification) return;
+        _hasNotification = false;
+        var data = CreateData(Native.NIF_INFO); // 本文が空だと、表示中の通知を消す指示になる
         Native.Shell_NotifyIcon(Native.NIM_MODIFY, ref data);
     }
 

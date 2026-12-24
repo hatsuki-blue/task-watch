@@ -19,7 +19,8 @@
                     <DockPanel>
                         <StackPanel x:Name="Buttons" DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Center">
                             <Button x:Name="Primary" Style="{StaticResource BarButton}" Command="{Binding PrimaryCommand}"
-                                    IsEnabled="{Binding CanUsePrimary}" ToolTip="{Binding PrimaryLabel}">
+                                    IsEnabled="{Binding CanUsePrimary}"
+                                    ToolTip="{Binding PrimaryLabel}" ToolTipOpening="OnToolTipOpening">
                                 <AutomationProperties.Name>
                                     <MultiBinding StringFormat="{}{0}: {1}">
                                         <Binding Path="Name"/>
@@ -29,7 +30,8 @@
                                 <v:Icon Data="{Binding PrimaryIcon}"/>
                             </Button>
                             <Button x:Name="Secondary" Style="{StaticResource BarButton}" Command="{Binding SecondaryCommand}"
-                                    IsEnabled="{Binding CanUseSecondary}" ToolTip="{Binding SecondaryLabel}">
+                                    IsEnabled="{Binding CanUseSecondary}"
+                                    ToolTip="{Binding SecondaryLabel}" ToolTipOpening="OnToolTipOpening">
                                 <AutomationProperties.Name>
                                     <MultiBinding StringFormat="{}{0}: {1}">
                                         <Binding Path="Name"/>
@@ -42,8 +44,8 @@
 
                         <!-- 時間の部分。クリックで操作パネルを開き、ドラッグで位置を変える -->
                         <Border x:Name="TimeArea" Background="Transparent" Padding="8,0,4,0"
-                                ToolTip="クリックで詳細、ドラッグで移動" ToolTipService.InitialShowDelay="1200"
-                                ToolTipService.Placement="Top" ToolTipService.VerticalOffset="-10"
+                                ToolTip="クリックで詳細、ドラッグで移動" ToolTipOpening="OnToolTipOpening"
+                                ToolTipService.InitialShowDelay="1200"
                                 MouseLeftButtonDown="OnTimeMouseDown" MouseMove="OnTimeMouseMove"
                                 MouseLeftButtonUp="OnTimeMouseUp" MouseWheel="OnTimeMouseWheel">
                             <StackPanel x:Name="TimeContent" Orientation="Horizontal" VerticalAlignment="Center">

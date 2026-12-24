@@ -10,6 +10,7 @@ internal static class Native
     // ---- ウィンドウ ----
 
     public const int GWL_EXSTYLE = -20;
+    public const int WS_EX_TOPMOST = 0x00000008;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
     public const int WS_EX_NOACTIVATE = 0x08000000;
 
@@ -17,6 +18,8 @@ internal static class Native
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
+    public const uint SWP_NOOWNERZORDER = 0x0200;
+    public static readonly IntPtr HWND_TOPMOST = (IntPtr)(-1);
 
     public const int WM_MOUSEACTIVATE = 0x0021;
     public const int WM_CONTEXTMENU = 0x007B;
@@ -52,6 +55,13 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetWindowPos(
         IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr parameter);
+
+    /// <summary>トップレベルのウィンドウを手前から順に列挙する。</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
 
     // 拡張スタイルは 64 ビット版でも 32 ビットに収まる
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
@@ -107,6 +117,7 @@ internal static class Native
 
     // ---- ほかのプロセスのウィンドウの監視 ----
 
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
     public const uint WINEVENT_OUTOFCONTEXT = 0;
     public const int OBJID_WINDOW = 0;

@@ -134,6 +134,7 @@ internal sealed class AppController : IDisposable
             SaveSoon();
         }
         if (!_timer.IsAlarming) _alarm.Stop();
+        if (!_timer.IsFinished) _tray.ClearNotification();
         UpdateRefreshTimer();
     }
 
