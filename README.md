@@ -93,8 +93,9 @@ Windows Server 2022、2025 と Windows 11 (ARM) の上で動き、途中の画�
 
 ### 配布
 
-`v1.0.1` のようなタグをプッシュすると、画面のテストまで行い、すべて通った exe を
-[Releases](https://github.com/hatsuki-blue/task-watch/releases) に載せます。exe のバージョンもタグに合わせます。
+[Actions](https://github.com/hatsuki-blue/task-watch/actions/workflows/build.yml) の［Run workflow］で、
+「配布するバージョン」に `1.0.1` のように入れて実行します。画面のテストまで行い、すべて通った exe を
+[Releases](https://github.com/hatsuki-blue/task-watch/releases) に載せます。
 
 ### 構成
 
