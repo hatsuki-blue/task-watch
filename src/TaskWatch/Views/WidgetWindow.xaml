@@ -1,0 +1,121 @@
+<Window x:Class="TaskWatch.Views.WidgetWindow"
+        x:Name="Self"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:TaskWatch.Views"
+        xmlns:vm="clr-namespace:TaskWatch.ViewModels"
+        xml:lang="ja-JP"
+        Title="Task Watch ウィジェット"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" ShowActivated="False" Focusable="False"
+        FontFamily="{StaticResource UiFont}" Foreground="{DynamicResource Text}"
+        TextOptions.TextFormattingMode="Display" Typography.NumeralAlignment="Tabular" Typography.Kerning="False"
+        UseLayoutRounding="True">
+
+    <Window.Resources>
+        <DataTemplate x:Key="Cell" DataType="{x:Type vm:CellViewModel}">
+            <Border x:Name="Frame" Margin="1,3" CornerRadius="4" TextElement.Foreground="{DynamicResource Text}">
+                <Grid>
+                    <DockPanel>
+                        <StackPanel x:Name="Buttons" DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button x:Name="Primary" Style="{StaticResource BarButton}" Command="{Binding PrimaryCommand}"
+                                    IsEnabled="{Binding CanUsePrimary}"
+                                    ToolTip="{Binding PrimaryLabel}" ToolTipOpening="OnToolTipOpening">
+                                <AutomationProperties.Name>
+                                    <MultiBinding StringFormat="{}{0}: {1}">
+                                        <Binding Path="Name"/>
+                                        <Binding Path="PrimaryLabel"/>
+                                    </MultiBinding>
+                                </AutomationProperties.Name>
+                                <v:Icon Data="{Binding PrimaryIcon}"/>
+                            </Button>
+                            <Button x:Name="Secondary" Style="{StaticResource BarButton}" Command="{Binding SecondaryCommand}"
+                                    IsEnabled="{Binding CanUseSecondary}"
+                                    ToolTip="{Binding SecondaryLabel}" ToolTipOpening="OnToolTipOpening">
+                                <AutomationProperties.Name>
+                                    <MultiBinding StringFormat="{}{0}: {1}">
+                                        <Binding Path="Name"/>
+                                        <Binding Path="SecondaryLabel"/>
+                                    </MultiBinding>
+                                </AutomationProperties.Name>
+                                <v:Icon Data="{Binding SecondaryIcon}"/>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- 時間の部分。クリックで操作パネルを開き、ドラッグで位置を変える -->
+                        <Border x:Name="TimeArea" Background="Transparent" Padding="8,0,4,0"
+                                ToolTip="クリックで詳細、ドラッグで移動" ToolTipOpening="OnToolTipOpening"
+                                ToolTipService.InitialShowDelay="1200"
+                                MouseLeftButtonDown="OnTimeMouseDown" MouseMove="OnTimeMouseMove"
+                                MouseLeftButtonUp="OnTimeMouseUp" LostMouseCapture="OnTimeLostMouseCapture"
+                                MouseWheel="OnTimeMouseWheel">
+                            <StackPanel x:Name="TimeContent" Orientation="Horizontal" VerticalAlignment="Center">
+                                <v:Icon x:Name="CellIcon" Data="{Binding Icon}" Margin="0,1,6,0"/>
+                                <TextBlock x:Name="Time" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           ><Run Text="{Binding WidgetText, Mode=OneWay}"/><Run x:Name="Fraction"
+                                           Text="{Binding WidgetFraction, Mode=OneWay}" FontSize="12"/></TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </DockPanel>
+
+                    <!-- 残り時間の割合を示す線 -->
+                    <Border Height="2" Margin="6,0" CornerRadius="1" VerticalAlignment="Bottom"
+                            Background="{DynamicResource Accent}" IsHitTestVisible="False">
+                        <Border.RenderTransform>
+                            <ScaleTransform ScaleX="{Binding WidgetProgress}"/>
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding CellLayout, ElementName=Self}" Value="Compact">
+                    <Setter TargetName="Frame" Property="Margin" Value="1"/>
+                    <Setter TargetName="TimeArea" Property="Padding" Value="6,0,4,0"/>
+                    <Setter TargetName="CellIcon" Property="Width" Value="14"/>
+                    <Setter TargetName="CellIcon" Property="Height" Value="14"/>
+                    <Setter TargetName="Time" Property="FontSize" Value="13"/>
+                    <Setter TargetName="Fraction" Property="FontSize" Value="11"/>
+                    <Setter TargetName="Primary" Property="Width" Value="24"/>
+                    <Setter TargetName="Secondary" Property="Width" Value="24"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding CellLayout, ElementName=Self}" Value="Narrow">
+                    <Setter TargetName="Buttons" Property="DockPanel.Dock" Value="Bottom"/>
+                    <Setter TargetName="Primary" Property="Height" Value="24"/>
+                    <Setter TargetName="Secondary" Property="Height" Value="24"/>
+                    <Setter TargetName="TimeArea" Property="Padding" Value="0,3,0,1"/>
+                    <Setter TargetName="TimeContent" Property="HorizontalAlignment" Value="Center"/>
+                    <!-- 幅が足りないので、アイコンを省いて時間だけにする -->
+                    <Setter TargetName="CellIcon" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Time" Property="FontSize" Value="13"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsIdle}" Value="True">
+                    <Setter TargetName="Time" Property="Foreground" Value="{DynamicResource TextDim}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
+                    <Setter TargetName="Time" Property="Foreground" Value="{DynamicResource Accent}"/>
+                </DataTrigger>
+                <Trigger SourceName="Frame" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Frame" Property="Background" Value="{DynamicResource BarHover}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsFlashing}" Value="True">
+                    <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Alarm}"/>
+                    <Setter TargetName="Frame" Property="TextElement.Foreground" Value="{DynamicResource OnAlarm}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+
+    <!-- 完全に透明な部分はクリックが下のタスクバーに抜けてしまうため、見えない程度の色を付けておく。
+         Canvas に入れるのは、ウィンドウの大きさに左右されずに中身の大きさを測るため -->
+    <Canvas Background="#01000000">
+        <Grid>
+            <!-- アプリのアイコンに重なっても時間を読めるように、タスクバーに近い色を敷く -->
+            <Border Margin="1,2" CornerRadius="4" Background="{DynamicResource BarPlate}"/>
+            <StackPanel x:Name="Cells">
+                <ContentControl x:Name="TimerCell" ContentTemplate="{StaticResource Cell}" Focusable="False"/>
+                <ContentControl x:Name="StopwatchCell" ContentTemplate="{StaticResource Cell}" Focusable="False"/>
+            </StackPanel>
+        </Grid>
+    </Canvas>
+</Window>
