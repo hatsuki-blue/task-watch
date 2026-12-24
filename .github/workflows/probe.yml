@@ -1,0 +1,18 @@
+# 一時的: ウィジェットの重なり順を調べる
+name: 調査
+on: push
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: dotnet build src/TaskWatch -c Release
+      - run: ./tests/probe.ps1 -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe
+        shell: pwsh
