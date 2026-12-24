@@ -8,13 +8,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [full, full-again, hide, nohide, nodock, theme]
+        variant: [1, 2]
+        script: [full, hide, nohide, nodock, theme]
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
       - run: dotnet build src/TaskWatch -c Release
-      - run: ./tests/probe-$('${{ matrix.variant }}' -replace '-again').ps1 -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe -Output out
+      - run: '& "./tests/probe-${{ matrix.script }}.ps1" -Exe src/TaskWatch/bin/Release/net48/TaskWatch.exe -Output out'
         shell: pwsh
       - if: always()
         shell: pwsh
