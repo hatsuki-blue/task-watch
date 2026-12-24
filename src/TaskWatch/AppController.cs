@@ -105,7 +105,16 @@ internal sealed class AppController : IDisposable
 
         // スタートメニューが開いている間に出したパネルやメニューには、フォーカスを移せない。
         // ほかの場所を押しても閉じないので、スタートメニューと一緒に閉じる
-        if (_wasRaised && !taskbar.IsRaised) CloseUnfocused();
+        if (_wasRaised && !taskbar.IsRaised)
+        {
+            if (Experiment.Mode == 1)
+            {
+                var delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                delay.Tick += (_, _) => { delay.Stop(); CloseUnfocused(); };
+                delay.Start();
+            }
+            else CloseUnfocused();
+        }
         _wasRaised = taskbar.IsRaised;
     }
 
@@ -114,6 +123,9 @@ internal sealed class AppController : IDisposable
     {
         Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out uint processId);
         if (processId == Native.GetCurrentProcessId()) return;
+        if (Experiment.Mode == 2)
+            Native.SetWindowPos(new System.Windows.Interop.WindowInteropHelper(_panel).Handle, IntPtr.Zero, 0, 0, 0, 0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | 0x0080);
         _panel.Hide();
         if (_menu != null) _menu.IsOpen = false;
     }
