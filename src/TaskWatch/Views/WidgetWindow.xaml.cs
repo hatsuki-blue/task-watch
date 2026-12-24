@@ -90,9 +90,8 @@ public partial class WidgetWindow : Window
     {
         _taskbar = taskbar;
         UpdateBounds();
-
-        var visibility = taskbar.IsHidden ? Visibility.Hidden : Visibility.Visible;
-        if (Visibility != visibility) Visibility = visibility;
+        // 隠している間に重なり順の階層が変わるとタスクバーに置いていかれるので、ウィンドウは表示したまま透明にする
+        Opacity = taskbar.IsHidden ? 0 : 1;
         StayInFrontOfTaskbar();
     }
 
@@ -167,23 +166,18 @@ public partial class WidgetWindow : Window
     }
 
     /// <summary>
-    /// 重なり順を、タスクバーのすぐ手前に揃える。Explorer は全画面のアプリが出入りすると、
-    /// タスクバーだけを後ろに下げたり最前面に戻したりして、所有しているウィンドウを置き去りにする。
+    /// 重なり順を、タスクバーのすぐ手前に揃える。Explorer は全画面のアプリが出入りしたりスタートメニューが
+    /// 開いたりするとタスクバーの順番を変え、所有しているウィンドウを置き去りにしたり後ろに回したりする。
     /// </summary>
     private void StayInFrontOfTaskbar()
     {
-        IntPtr previous = IntPtr.Zero;
-        bool found = false;
-        Native.EnumWindows((hwnd, _) =>
-        {
-            if (hwnd == TaskbarHandle) found = true;
-            else previous = hwnd;
-            return !found;
-        }, IntPtr.Zero);
+        if (!_taskbar.IsRaised && _taskbar.WindowInFront == _handle) return;
 
-        // スタートメニューが開いている間は、タスクバーごと特別な階層に移されて列挙されない。そのままでよい
-        if (!found || previous == _handle) return;
-        Native.SetWindowPos(_handle, previous == IntPtr.Zero ? Native.HWND_TOPMOST : previous, 0, 0, 0, 0,
+        // 特別な階層の中での順番は調べられないが、タスクバーと一緒に移されているので、その中でいちばん手前に出せばよい
+        IntPtr insertAfter = _taskbar.IsRaised ? Native.HWND_TOP
+            : _taskbar.WindowInFront == IntPtr.Zero ? Native.HWND_TOPMOST
+            : _taskbar.WindowInFront;
+        Native.SetWindowPos(_handle, insertAfter, 0, 0, 0, 0,
             Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
     }
 

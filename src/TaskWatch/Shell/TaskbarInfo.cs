@@ -7,14 +7,26 @@ namespace TaskWatch.Shell;
 /// <summary>ある時点でのタスクバーの状態。</summary>
 internal sealed class TaskbarInfo
 {
-    private TaskbarInfo(IntPtr handle, IntPtr trayHandle, PixelRect bounds, PixelRect? tray, PixelRect monitor)
+    private TaskbarInfo(IntPtr handle, PixelRect bounds)
     {
         Handle = handle;
-        TrayHandle = trayHandle;
         Bounds = bounds;
-        Tray = tray;
-        Monitor = monitor;
-        Edge = TaskbarLayout.DetectEdge(bounds, monitor);
+        TrayHandle = Native.FindWindowEx(handle, IntPtr.Zero, "TrayNotifyWnd", null);
+        Tray = TrayHandle != IntPtr.Zero && Native.GetWindowRect(TrayHandle, out var tray) ? tray.ToPixelRect() : null;
+        Monitor = FindMonitor(handle, bounds);
+        Edge = TaskbarLayout.DetectEdge(bounds, Monitor);
+
+        // 手前から順に列挙する。特別な階層に移されているウィンドウは出てこない
+        bool found = false;
+        IntPtr previous = IntPtr.Zero;
+        Native.EnumWindows((hwnd, _) =>
+        {
+            if (hwnd == handle) found = true;
+            else previous = hwnd;
+            return !found;
+        }, IntPtr.Zero);
+        IsRaised = !found;
+        WindowInFront = previous;
     }
 
     public IntPtr Handle { get; }
@@ -27,6 +39,17 @@ internal sealed class TaskbarInfo
     public PixelRect Monitor { get; }
     public TaskbarEdge Edge { get; }
 
+    /// <summary>
+    /// スタートメニューが開いている間など、普通のウィンドウより手前にある特別な階層に移されているか。
+    /// </summary>
+    public bool IsRaised { get; }
+
+    /// <summary>
+    /// 重なり順で、タスクバーのすぐ手前にあるウィンドウ。タスクバーがいちばん手前なら 0。
+    /// <see cref="IsRaised"/> の間は意味を持たない。
+    /// </summary>
+    public IntPtr WindowInFront { get; }
+
     public bool IsVertical => TaskbarLayout.IsVertical(Edge);
     public bool IsHidden => TaskbarLayout.IsHidden(Bounds, Monitor);
 
@@ -37,14 +60,7 @@ internal sealed class TaskbarInfo
         if (handle == IntPtr.Zero || !Native.GetWindowRect(handle, out var rect)) return null;
 
         var bounds = rect.ToPixelRect();
-        if (bounds.Width <= 0 || bounds.Height <= 0) return null;
-
-        var trayHandle = Native.FindWindowEx(handle, IntPtr.Zero, "TrayNotifyWnd", null);
-        PixelRect? tray = trayHandle != IntPtr.Zero && Native.GetWindowRect(trayHandle, out var trayRect)
-            ? trayRect.ToPixelRect()
-            : null;
-
-        return new TaskbarInfo(handle, trayHandle, bounds, tray, FindMonitor(handle, bounds));
+        return bounds.Width > 0 && bounds.Height > 0 ? new TaskbarInfo(handle, bounds) : null;
     }
 
     private static PixelRect FindMonitor(IntPtr taskbar, PixelRect bounds)

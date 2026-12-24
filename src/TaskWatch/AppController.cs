@@ -96,8 +96,9 @@ internal sealed class AppController : IDisposable
 
         if (_taskbar.Current is not { } taskbar) return;
         if (_widget != null && _widget.TaskbarHandle != taskbar.Handle) _widget.Close();
-        if (_widget == null) CreateWidget(taskbar);
-        _widget!.Follow(taskbar);
+        // スタートメニューが開いている間は、タスクバーをウィジェットの所有者にできないので、閉じるまで待つ
+        if (_widget == null && !taskbar.IsRaised) CreateWidget(taskbar);
+        _widget?.Follow(taskbar);
     }
 
     private void CreateWidget(TaskbarInfo taskbar)
