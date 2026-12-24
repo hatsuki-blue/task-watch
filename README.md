@@ -12,21 +12,18 @@ Windows のタスクバーに常駐する、タイマーとストップウォッ
 
 ## はじめかた
 
-1. `TaskWatch.exe` を好きなフォルダーに置いて、ダブルクリックします。
+1. [TaskWatch.exe をダウンロード](https://github.com/hatsuki-blue/task-watch/releases/latest/download/TaskWatch.exe)して、
+   好きなフォルダーに置き、ダブルクリックします。
 2. 時計や通知のアイコンの左側に、タイマー（上段）とストップウォッチ（下段）が表示されます。
 
 アプリのアイコンと重なるときは、時間の部分をドラッグして、空いている場所へ動かしてください。
 モニターが複数あるときは、メインのモニターのタスクバーに表示します。
 
-署名のない exe のため、初回に「Windows によって PC が保護されました」と表示されることがあります。
-その場合は［詳細情報］→［実行］を選んでください。
+署名のない exe のため、ダウンロードするときや初めて起動するときに、警告が表示されることがあります。
+「Windows によって PC が保護されました」と表示されたら、［詳細情報］→［実行］を選んでください。
 Windows 11 の「スマート アプリ コントロール」がオンの PC では、起動できないことがあります。
 
-### exe の入手方法
-
-[Actions](https://github.com/hatsuki-blue/task-watch/actions/workflows/build.yml) で最新の実行結果を開き、
-ページ下部の Artifacts から `TaskWatch.exe` をダウンロードします（GitHub へのサインインが必要です）。
-自分でビルドする方法は[下](#ビルド)にあります。
+これまでのバージョンは [Releases](https://github.com/hatsuki-blue/task-watch/releases) にあります。
 
 ## 使いかた
 
@@ -93,6 +90,11 @@ dotnet test tests/TaskWatch.Tests
 Explorer の再起動や配色の変更も行うので、普段使っている PC では実行しないでください。
 [Actions](https://github.com/hatsuki-blue/task-watch/actions/workflows/build.yml) の［Run workflow］で手動実行すると、
 Windows Server 2022、2025 と Windows 11 (ARM) の上で動き、途中の画面も保存されます。
+
+### 配布
+
+`v1.0.1` のようなタグをプッシュすると、画面のテストまで行い、すべて通った exe を
+[Releases](https://github.com/hatsuki-blue/task-watch/releases) に載せます。exe のバージョンもタグに合わせます。
 
 ### 構成
 

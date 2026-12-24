@@ -14,17 +14,21 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: dotnet test tests/TaskWatch.Tests -c Release
-      - run: dotnet build src/TaskWatch -c Release
+      - name: ビルド
+        run: |
+          $options = @()
+          if ($env:GITHUB_REF -like 'refs/tags/v*') { $options += "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))" }
+          dotnet build src/TaskWatch -c Release @options
       - uses: actions/upload-artifact@v7
         with:
           path: src/TaskWatch/bin/Release/net48/TaskWatch.exe
           archive: false # zip にせず、exe をそのままダウンロードできるようにする
           if-no-files-found: error
 
-  # 本物のタスクバー上で操作して確かめる。時間がかかるので、手動で実行したときだけ行う
+  # 本物のタスクバー上で操作して確かめる。時間がかかるので、手動で実行したときと、配布するときだけ行う
   ui:
     name: 画面の動作確認
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     strategy:
       fail-fast: false
@@ -46,3 +50,33 @@ jobs:
         with:
           name: 画面-${{ matrix.os }}
           path: ui-test-results
+
+  # v1.0.0 のようなタグを付けたときに、確認に通った exe をそのまま Releases に載せる
+  release:
+    name: 配布
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: ui
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: TaskWatch.exe
+          path: app
+      - run: gh release create "$GITHUB_REF_NAME" app/TaskWatch.exe --verify-tag --title "Task Watch ${GITHUB_REF_NAME#v}" --notes "$NOTES"
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            Windows 10 / 11 のタスクバーに常駐する、タイマーとストップウォッチです。
+
+            <img src="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/docs/task-watch.png" width="701" alt="タスクバー上の表示と操作パネル">
+
+            ### 使いはじめるには
+
+            下の Assets から `TaskWatch.exe` をダウンロードして、好きなフォルダーに置き、ダブルクリックしてください。インストールは不要です。
+
+            署名のない exe のため、ダウンロードするときや初めて起動するときに、警告が表示されることがあります。「Windows によって PC が保護されました」と表示されたら、［詳細情報］→［実行］を選んでください。
+
+            使いかたは [README](https://github.com/${{ github.repository }}#使いかた) をご覧ください。
